@@ -79,10 +79,31 @@ export function sellUnitOf(item: Pick<Item, 'units'> & { defaultUnit?: string; s
   return (item.sellUnit ? findUnit(item, item.sellUnit) : undefined) ?? defaultUnitOf(item);
 }
 
-/** The item's units with the selling one first and the rest in their own order. */
-export function unitsSellFirst(item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string }): ItemUnit[] {
-  const s = sellUnitOf(item);
-  return [s, ...item.units.filter((u) => u !== s)];
+/**
+ * Units in the order they are shown: the one named first, then the ones the shop put in an order,
+ * then the rest with the biggest first. Sugar sold by the kg: Kg, Bag, 500g, 250g, 125g, 50g, gm.
+ */
+export function orderUnits<T extends { code: string; perBase: number }>(units: T[], first: string, order: string[] = []): T[] {
+  const want = order.map((c) => unitKey(c));
+  const head = units.find((u) => unitKey(u.code) === unitKey(first));
+  const place = (u: T) => {
+    const at = want.indexOf(unitKey(u.code));
+    return at < 0 ? want.length : at;
+  };
+  const rest = units.filter((u) => u !== head);
+  // Sorting keeps equals as they were, so two units of one size stay in the item's own order.
+  rest.sort((a, b) => place(a) - place(b) || b.perBase - a.perBase);
+  return head ? [head, ...rest] : rest;
+}
+
+/** The item's units in the order they are shown, the selling one first (see orderUnits). */
+export function orderedUnits(item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string; unitOrder?: string[] }): ItemUnit[] {
+  return orderUnits(item.units, sellUnitOf(item).code, item.unitOrder);
+}
+
+/** The item's units with the selling one first and the rest in the order the shop set (orderedUnits). */
+export function unitsSellFirst(item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string; unitOrder?: string[] }): ItemUnit[] {
+  return orderedUnits(item);
 }
 
 /** A base quantity in one unit, as a plain number and the unit: 150 pc is "1.042 box". */

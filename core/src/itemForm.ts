@@ -1,6 +1,6 @@
 import { searchKey } from './kannada';
 import { lowAtOf, lowAtPlaceOf } from './stockTotals';
-import { defaultUnitOf, sellUnitOf } from './units';
+import { defaultUnitOf, orderUnits, sellUnitOf } from './units';
 import { round2, round4 } from './money';
 import { slabsFromPacks } from './pricing';
 import type { Item, ItemInput } from './types';
@@ -41,6 +41,8 @@ export interface ItemForm {
   defaultUnit: string;
   /** The unit billing offers first; empty means the default unit. */
   sellUnit: string;
+  /** The order the other units are shown in, as codes; empty means the biggest first. */
+  unitOrder?: string[];
   /** Supplier ids the shop added by hand. */
   suppliers: string[];
 }
@@ -91,6 +93,7 @@ export function itemToForm(item: Item): ItemForm {
     lowPlace: Object.fromEntries(Object.entries(lowAtPlaceOf(item)).map(([loc, l]) => [loc, { qty: String(l.qty), unit: l.unit }])),
     defaultUnit: defaultUnitOf(item).code,
     sellUnit: item.sellUnit ? sellUnitOf(item).code : '',
+    unitOrder: [...(item.unitOrder ?? [])],
     suppliers: [...(item.suppliers ?? [])],
   };
 }
@@ -125,6 +128,7 @@ export function formToInput(f: ItemForm, active?: boolean): ItemInput {
     racks: f.racks,
     ...(f.defaultUnit.trim() && f.units.some((u) => u.code === f.defaultUnit) ? { defaultUnit: f.defaultUnit } : {}),
     ...(f.sellUnit.trim() && f.units.some((u) => u.code === f.sellUnit) ? { sellUnit: f.sellUnit } : {}),
+    ...(f.unitOrder?.length ? { unitOrder: f.unitOrder.filter((c) => f.units.some((u) => u.code === c)) } : {}),
     ...(f.suppliers.length ? { suppliers: f.suppliers } : {}),
     // A unit that was removed from the item falls back to the base unit.
     ...(f.lowQty.trim() !== ''
@@ -195,6 +199,32 @@ export function withPendingAlias(f: ItemForm, pending: { text: string; unit?: st
   const chips = aliasChips(f.aliases);
   const next = addAliasChip(chips, pending.text, unit);
   return next === chips ? f : { ...f, aliases: aliasesFromChips(next) };
+}
+
+/** The unit the form sells in: the one chosen, else the counting one, else the base. */
+export function formSellUnit(f: ItemForm): string {
+  const has = (c: string) => c.trim() !== '' && f.units.some((u) => u.code === c);
+  return has(f.sellUnit) ? f.sellUnit : has(f.defaultUnit) ? f.defaultUnit : f.units[0]?.code ?? '';
+}
+
+/** The form's units, named ones only, in the order they are shown (see orderUnits). */
+export function formUnitsInOrder(f: ItemForm): UnitForm[] {
+  const named = f.units.map((u, i) => ({ u, code: u.code, perBase: i === 0 ? 1 : Number(u.perBase) || 0 })).filter((x) => x.code.trim());
+  return orderUnits(named, formSellUnit(f), f.unitOrder).map((x) => x.u);
+}
+
+/**
+ * The form with one unit moved up or down in the order units are shown. The selling unit is always
+ * first, so nothing moves past it and it does not move itself.
+ */
+export function moveUnitOrder(f: ItemForm, code: string, step: -1 | 1): ItemForm {
+  const sell = formSellUnit(f);
+  const codes = formUnitsInOrder(f).map((u) => u.code).filter((c) => c !== sell);
+  const at = codes.indexOf(code);
+  const to = at + step;
+  if (at < 0 || to < 0 || to >= codes.length) return f;
+  [codes[at], codes[to]] = [codes[to]!, codes[at]!];
+  return { ...f, unitOrder: codes };
 }
 
 /** One row of the "price by pack size" panel, as typed. `unit` is the index of the item unit it came from. */
@@ -275,6 +305,24 @@ export function quickPriceInput(item: Item, unitIndex: number, price: string): I
 }
 
 /**
+ * Suggested prices for a quick-edit row, per unit code, with the prices being typed in place: the
+ * same rule as the item editor (unitSuggestions). `drafts` holds the boxes being typed in, by code.
+ * Nothing is suggested for the base unit's own box or for a price that already fits.
+ */
+export function quickSuggestions(item: Item, drafts: Record<string, string> = {}): Record<string, number> {
+  const f = itemToForm(item);
+  const typed = { ...f, units: f.units.map((u) => (drafts[u.code] != null ? { ...u, price: drafts[u.code]! } : u)) };
+  const { suggest } = unitSuggestions(typed, 'price');
+  const out: Record<string, number> = {};
+  typed.units.forEach((u, i) => {
+    const v = suggest[i];
+    // ₹0.06 for one gram is not a price anybody sets by hand: the ranges say what a gram costs.
+    if (v != null && v > 0 && !(i === 0 && numOf(u.price) > 0)) out[u.code] = v;
+  });
+  return out;
+}
+
+/**
  * The pack-size panel's starting rows: one per other unit with a size (perBase) and a price
  * (Kg = 1000 g at ₹55 is size 1000, price 55), then each base-unit slab no unit already covers,
  * as a pack of its quantity at its rate.
@@ -310,11 +358,16 @@ export function packsFromItem(f: ItemForm): PackRow[] {
 }
 
 /**
- * The form with the pack rows applied: the base unit's price is the smallest pack's rate and its
- * slabs one per other pack; a row from a unit also sets that unit's price. Null when no row is usable.
+ * The form with the pack rows applied: one base-unit slab per pack, and a row from a unit also sets
+ * that unit's price. The price of one stays as it is -- Vim is ₹10 for a single piece whatever a
+ * dozen costs -- unless nobody has priced it yet, when it starts at the smallest pack's rate. A row
+ * for one of the base unit is that price. Null when no row is usable.
  */
 export function applyPacks(f: ItemForm, rows: PackRow[]): ItemForm | null {
-  const r = slabsFromPacks(rows.map((x) => ({ size: numOf(x.size), price: numOf(x.price), ...(x.from.trim() ? { from: numOf(x.from) } : {}) })));
+  const r = slabsFromPacks(
+    rows.map((x) => ({ size: numOf(x.size), price: numOf(x.price), ...(x.from.trim() ? { from: numOf(x.from) } : {}) })),
+    numOf(f.units[0]?.price ?? ''),
+  );
   if (!r) return null;
   const units = f.units.map((u, i) => {
     if (i === 0) return { ...u, price: String(r.price), slabs: r.slabs.map((x) => ({ minQty: String(x.minQty), rate: String(x.rate) })) };

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatRate, formatRupees, itemMatches, pickName, priceFor, searchKey, sellUnitOf, type Ink, type Item, type MirrorLine } from '@stock/core';
+import { formatRate, formatRupees, itemMatches, orderedUnits, pickName, priceFor, searchKey, sellUnitOf, type Ink, type Item, type MirrorLine } from '@stock/core';
 import { http } from '../../lib/api';
 import { useLive } from '../../lib/live';
 import { itemName, useCatalog } from '../../lib/catalog';
@@ -510,7 +510,7 @@ function ConfirmLine({
             onChange={(unit) => onAnswer({ ...answer, unit })}
             className="w-auto"
             aria-label={bi('Unit', 'ಘಟಕ')}
-            options={item.units.map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.label }))}
+            options={orderedUnits(item).map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.label }))}
           />
           <input inputMode="decimal" value={answer.qty} onChange={(e) => onAnswer({ ...answer, qty: e.target.value })} className="in-qty" aria-label={bi('Quantity', 'ಪ್ರಮಾಣ')} />
         </div>

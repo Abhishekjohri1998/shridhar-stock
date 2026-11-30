@@ -76,9 +76,9 @@ export interface PackPrice {
 
 /** What the pack-size helper writes to the base unit, and what each pack then costs. */
 export interface PackSlabs {
-  /** The base unit's own price: the smallest pack's rate. */
+  /** The base unit's own price: the one it has, else (nobody has priced it) the smallest pack's rate. */
   price: number;
-  /** One slab per other pack, {minQty: from, rate}, sorted by minQty. */
+  /** One slab per pack, {minQty: from, rate}, sorted by minQty. */
   slabs: Slab[];
   /** Each pack's per-base-unit rate and what it costs with the price and slabs above, smallest first. */
   quotes: { size: number; rate: number; amount: number }[];
@@ -88,22 +88,24 @@ export interface PackSlabs {
 export const packRate = (p: { size: number; price: number }): number => round4(p.price / p.size);
 
 /**
- * The base unit's price and slabs from pack sizes and their prices. The smallest pack's rate is the
- * base price; every other pack becomes a slab from its `from` (or its size). The smallest pack also
- * gets a slab from its own `from` when that is above 1, so it shows in the ranges too. Rows without a size
- * above 0 or a price of 0 or more are skipped. Returns null when no row is usable.
+ * The base unit's price and slabs from pack sizes and their prices. Every pack becomes a slab from
+ * its `from` (or its size). `basePrice` is the price of one as it stands: a range never changes it,
+ * so below the first range the price is what it was. A pack of one sets it. Only when there is none
+ * yet does the smallest pack's rate become it. Rows without a size above 0 or a price of 0 or more
+ * are skipped. Returns null when no row is usable.
  */
-export function slabsFromPacks(packs: PackPrice[]): PackSlabs | null {
+export function slabsFromPacks(packs: PackPrice[], basePrice?: number): PackSlabs | null {
   const ok = packs
     .filter((p) => Number.isFinite(p.size) && p.size > 0 && Number.isFinite(p.price) && p.price >= 0)
     .sort((a, b) => a.size - b.size);
   if (!ok.length) return null;
-  const price = packRate(ok[0]!);
+  const single = ok.find((p) => p.size === 1 && !(p.from != null && p.from > 1));
+  const price = single ? packRate(single) : basePrice != null && basePrice > 0 ? basePrice : packRate(ok[0]!);
   const byMin = new Map<number, number>();
   ok.forEach((p, idx) => {
     const from = p.from != null && Number.isFinite(p.from) && p.from > 0 ? p.from : p.size;
-    // The smallest pack's rate is already the base price; it gets its own slab only from above 1.
-    if (idx === 0 && !(from > 1)) return;
+    // The price of one is the base price, not a range; nor is the pack that has just set it.
+    if (p === single || (idx === 0 && !(from > 1) && price === packRate(p))) return;
     const rate = packRate(p);
     const had = byMin.get(from);
     // Two packs from the same quantity: the cheaper rate wins.

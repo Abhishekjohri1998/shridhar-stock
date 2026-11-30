@@ -788,13 +788,74 @@ async function ledger() {
   check('packsFromItem: units then uncovered slabs', JSON.stringify(rows) === JSON.stringify([{ size: '125', price: '8', from: '' }, { size: '500', price: '28', from: '', unit: 2 }, { size: '1000', price: '55', from: '', unit: 1 }]), JSON.stringify(rows));
   check('packsFromItem: nothing usable', C.packsFromItem(C.blankItemForm()).length === 0);
   const g = C.applyPacks(f, rows);
-  check('applyPacks: base price from smallest pack', g.units[0].price === '0.064', g.units[0].price);
+  check('applyPacks: the price of one stays as it was', g.units[0].price === '0.06', g.units[0].price);
   check('applyPacks: base slabs', JSON.stringify(g.units[0].slabs) === JSON.stringify([{ minQty: '125', rate: '0.064' }, { minQty: '500', rate: '0.056' }, { minQty: '1000', rate: '0.055' }]), JSON.stringify(g.units[0].slabs));
   const h = C.applyPacks(f, rows.map((r) => (r.unit === 1 ? { ...r, price: '110' } : r)));
   check('applyPacks: edited unit row sets that unit price', h.units[1].price === '110' && h.units[2].price === '28' && h.units[3].price === '9');
-  check('applyPacks: Kg=1000 at 110 alone sets gm to 0.11', C.applyPacks(f, [{ size: '1000', price: '110', from: '', unit: 1 }]).units[0].price === '0.11');
+  {
+    const kg = [{ size: '1000', price: '110', from: '', unit: 1 }];
+    check('applyPacks: Kg=1000 at 110 alone leaves gm at 0.06', C.applyPacks(f, kg).units[0].price === '0.06');
+    const unpriced = { ...f, units: [{ ...f.units[0], price: '0' }, ...f.units.slice(1)] };
+    check('applyPacks: a base unit nobody has priced starts at the smallest pack\'s rate', C.applyPacks(unpriced, kg).units[0].price === '0.11');
+  }
   check('applyPacks: no usable row', C.applyPacks(f, [{ size: '', price: '', from: '' }]) === null);
   check('applyPacks leaves the input alone', f.units[1].price === '55');
+}
+
+// "When applying range price of below unit should not change. Ex: vim 10rs it should stay 10rs for single piece."
+{
+  const u = (code, perBase, price, slabs = []) => ({ ...C.blankUnit(false), code, label: code, perBase, price, slabs });
+  const vim = { ...C.blankItemForm(), nameEn: 'Vim', units: [u('pc', '1', '10'), u('Box', '12', '108')] };
+  const opened = C.applyPacks(vim, C.packsFromItem(vim));
+  check('Vim: opening the pack panel leaves the single piece at 10', opened.units[0].price === '10', opened.units[0].price);
+  check('Vim: the box is the range from 12 at 9', JSON.stringify(opened.units[0].slabs) === JSON.stringify([{ minQty: '12', rate: '9' }]), JSON.stringify(opened.units[0].slabs));
+  const item = { units: C.formToInput(opened).units };
+  for (const [n, want] of [[1, 10], [11, 110], [12, 108], [24, 216]]) check('Vim: ' + n + ' pc cost ' + want, C.priceFor(item, 'pc', n).amount === want, C.priceFor(item, 'pc', n).amount);
+  const cheaper = C.applyPacks(opened, C.packsFromItem(opened).map((r) => ({ ...r, price: '102' })));
+  check('Vim: a cheaper box moves the range, never the piece', cheaper.units[0].price === '10' && cheaper.units[0].slabs[0].rate === '8.5' && cheaper.units[1].price === '102');
+  const from6 = C.applyPacks(vim, [{ size: '12', price: '108', from: '6', unit: 1 }]);
+  check('Vim: a range from 6 starts at 6', C.priceFor({ units: C.formToInput(from6).units }, 'pc', 5).amount === 50 && C.priceFor({ units: C.formToInput(from6).units }, 'pc', 6).amount === 54);
+  check('a pack of one is the price of one', C.applyPacks(vim, [{ size: '1', price: '11', from: '' }, { size: '12', price: '108', from: '' }]).units[0].price === '11');
+  const r = C.slabsFromPacks([{ size: 12, price: 120 }], 10);
+  check('a range at the same rate is kept too', r.price === 10 && r.quotes[0].amount === 120);
+}
+
+// The order units are shown in: the selling unit, then the shop's own order, else biggest first.
+{
+  const unit = (code, perBase, price = 1) => ({ code, label: code, labelKn: '', perBase, price });
+  const sugar = { nameEn: 'Sugar', nameKn: '', sellUnit: 'Kg', defaultUnit: 'Bag', aliases: [], racks: {}, units: [unit('gm', 1), unit('50g', 50), unit('125g', 125), unit('Kg', 1000), unit('500g', 500), unit('250g', 250), unit('Bag', 50000)] };
+  const codes = (i) => C.orderedUnits(i).map((x) => x.code).join();
+  check('units: the selling one, then the biggest first', codes(sugar) === 'Kg,Bag,500g,250g,125g,50g,gm', codes(sugar));
+  check('units: the shop\'s own order after the selling one', codes({ ...sugar, unitOrder: ['500g', '250g', '125g', '50g', 'gm', 'Bag'] }) === 'Kg,500g,250g,125g,50g,gm,Bag');
+  check('units: one not in the order goes after it, biggest first', codes({ ...sugar, unitOrder: ['50g'] }) === 'Kg,50g,Bag,500g,250g,125g,gm', codes({ ...sugar, unitOrder: ['50g'] }));
+  check('units: an order naming the selling unit still has it first', codes({ ...sugar, unitOrder: ['500g', 'Kg'] }).startsWith('Kg,500g,'));
+  check('units: billing gets them in that order', C.unitsSellFirst(sugar).map((x) => x.code).join() === codes(sugar));
+  check('units: the item itself is not reordered (the first is the base)', sugar.units[0].code === 'gm');
+  const ok = C.checkItem({ ...sugar, unitOrder: ['50G', 'crate', '50g', ' Bag '] });
+  check('checkItem keeps the order in the units\' own spelling, once each, unknown ones dropped', ok.ok && JSON.stringify(ok.value.unitOrder) === JSON.stringify(['50g', 'Bag']), JSON.stringify(ok.value && ok.value.unitOrder));
+  check('no order, no field', !('unitOrder' in C.checkItem(sugar).value) && !('unitOrder' in C.checkItem({ ...sugar, unitOrder: 'Kg' }).value));
+  const f = C.itemToForm({ ...sugar, id: 'i', active: true, updatedAt: '' });
+  check('the form shows the same order', C.formUnitsInOrder(f).map((x) => x.code).join() === codes(sugar));
+  const up = C.moveUnitOrder(f, '50g', -1);
+  check('moving one up', C.formUnitsInOrder(up).map((x) => x.code).join() === 'Kg,Bag,500g,250g,50g,125g,gm', C.formUnitsInOrder(up).map((x) => x.code).join());
+  check('nothing moves past the selling unit, nor off the end', C.moveUnitOrder(f, 'Bag', -1) === f && C.moveUnitOrder(f, 'gm', 1) === f && C.moveUnitOrder(f, 'Kg', 1) === f);
+  const back = C.formToInput(up);
+  check('and it is saved with the item', JSON.stringify(back.unitOrder) === JSON.stringify(['Bag', '500g', '250g', '50g', '125g', 'gm']) && codes(back) === 'Kg,Bag,500g,250g,50g,125g,gm');
+  check('a quick price change keeps it', JSON.stringify(C.quickPriceInput({ ...back, id: 'i', active: true, updatedAt: '' }, 3, '60').unitOrder) === JSON.stringify(back.unitOrder));
+  check('the base unit stays first in what is saved', back.units[0].code === 'gm' && back.units[0].perBase === 1);
+}
+
+// Quick edit suggests each box from its bigger neighbour, as the prices are typed (chali Adaki).
+{
+  const unit = (code, perBase, price) => ({ code, label: code, labelKn: '', perBase, price });
+  const adaki = { id: 'a', nameEn: 'chali Adaki', nameKn: '', sellUnit: 'Kg', aliases: [], racks: {}, active: true, updatedAt: '', units: [unit('gm', 1, 0.44), unit('50g', 50, 0), unit('125g', 125, 60), unit('250g', 250, 115), unit('500g', 500, 220), unit('Kg', 1000, 440)] };
+  const s = C.quickSuggestions(adaki);
+  check('the empty 50g box is suggested from 125g', s['50g'] === 24, JSON.stringify(s));
+  check('250g shows what 500g makes it; 500g already fits', s['250g'] === 110 && !('500g' in s), JSON.stringify(s));
+  check('nothing for a base unit already priced', !('gm' in s), JSON.stringify(s));
+  const typing = C.quickSuggestions(adaki, { Kg: '460' });
+  check('typing the Kg changes the 500g suggestion at once', typing['500g'] === 230, JSON.stringify(typing));
+  check('a half-typed box suggests nothing odd', C.quickSuggestions(adaki, { Kg: '' })['500g'] === undefined, JSON.stringify(C.quickSuggestions(adaki, { Kg: '' })));
 }
 
 // "From range should be fixed, only price should change whenever the reference unit price changes":

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { defaultUnitOf, findUnit, itemMatches, pickName, toBase, type Item, type Location, type Refill, type Transfer } from '@stock/core';
+import { defaultUnitOf, findUnit, itemMatches, orderedUnits, pickName, toBase, type Item, type Location, type Refill, type Transfer } from '@stock/core';
 import { http } from '../../lib/api';
 import { itemName, placeName, qtyText, useCatalog } from '../../lib/catalog';
 import { useLive } from '../../lib/live';
@@ -41,7 +41,7 @@ function QtyInput({ item, base, onChange }: { item: Item | undefined; base: numb
         }} className="in-qty"
       />
       {item && item.units.length > 1 ? (
-        <Select value={unit} onChange={setUnit} className="w-auto" aria-label="unit" options={item.units.map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.code }))} />
+        <Select value={unit} onChange={setUnit} className="w-auto" aria-label="unit" options={orderedUnits(item).map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.code }))} />
       ) : (
         <span className="muted"> {item?.units[0]?.code}</span>
       )}

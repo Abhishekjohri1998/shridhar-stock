@@ -118,6 +118,12 @@ export interface Item {
    * bags and sold by the kg. Absent means the default unit (`sellUnitOf`).
    */
   sellUnit?: string;
+  /**
+   * The order the other units are shown in, after the selling unit: on billing's chips, in quick
+   * edit and in the unit lists. Absent means the biggest first (`orderedUnits`). Only an order:
+   * units[0] is still the base unit.
+   */
+  unitOrder?: string[];
   /** Suppliers the shop added by hand as ones who supply this item (supplier ids). Purchase orders add more when read. */
   suppliers?: string[];
   aliases: Alias[];

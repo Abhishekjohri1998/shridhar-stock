@@ -924,6 +924,10 @@ img, svg.ink { max-width: 100%; }
   background: var(--paper-1); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--sh-1);
 }
 .form-actions .btn { flex: 1 1 auto; }
+.unit-order { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 4px; max-width: 420px; }
+.unit-order li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 2px 6px 2px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper-1); }
+.unit-order li b { flex: 1; overflow-wrap: anywhere; }
+.unit-order-move { display: flex; gap: 4px; }
 .hint-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.85rem; }
 .msg.warn { background: var(--gold-wash); color: var(--gold-600); border: 1px solid var(--line-strong); }
 .pack-note { display: block; margin: 6px 0 0; padding: 8px 10px; font-size: 0.85rem; }
@@ -960,6 +964,9 @@ img, svg.ink { max-width: 100%; }
 .qe-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: nowrap; }
 .qe-row .btn.small { padding: 0 10px; white-space: nowrap; }
 .qe-now { font-weight: 700; color: var(--ink-900); white-space: nowrap; }
+.more-rows { padding: 10px; text-align: center; }
+.qe-hint { display: block; margin-top: 4px; width: 88px; min-height: 32px; padding: 2px 6px; border: 1px dashed var(--line-strong); border-radius: 8px; background: transparent; color: var(--brand-700); font-size: 0.8rem; font-weight: 700; text-align: right; cursor: pointer; font-variant-numeric: tabular-nums; }
+.qe-hint:hover { background: var(--brand-wash); }
 .qe-note { margin-top: 4px; font-size: 0.8rem; max-width: 200px; }
 .qe-note.busy { color: var(--ink-400); }
 .qe-note.ok { color: var(--ok-700); }

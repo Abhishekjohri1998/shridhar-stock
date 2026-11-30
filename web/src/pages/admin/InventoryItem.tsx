@@ -30,6 +30,10 @@ import {
   formatRate, formatRupees,
   qtyInUnit,
   formToInput,
+  formSellUnit,
+  formUnitsInOrder,
+  moveUnitOrder,
+  orderedUnits,
   isLow,
   isLowAt,
   itemToForm,
@@ -236,7 +240,13 @@ function ItemDetails({
     setUnit(i, { code, ...(k && !u.label.trim() && k.label ? { label: k.label } : {}), ...(k && !u.labelKn.trim() && k.labelKn ? { labelKn: k.labelKn } : {}) });
   };
   const uniq = (vals: string[]) => [...new Map(vals.filter(Boolean).map((v) => [v.toLowerCase(), v])).values()];
-  const setUnit = (i: number, patch: Partial<UnitForm>) => setForm((f) => ({ ...f, units: f.units.map((u, j) => (j === i ? { ...u, ...patch } : u)) }));
+  const setUnit = (i: number, patch: Partial<UnitForm>) =>
+    setForm((f) => ({
+      ...f,
+      units: f.units.map((u, j) => (j === i ? { ...u, ...patch } : u)),
+      // A unit renamed here keeps its place in the order.
+      ...(patch.code != null && f.unitOrder?.length ? { unitOrder: f.unitOrder.map((c) => (c === f.units[i]?.code ? patch.code! : c)) } : {}),
+    }));
 
   const save = async (e: FormEvent | null, active?: boolean) => {
     e?.preventDefault();
@@ -390,6 +400,7 @@ function ItemDetails({
               ]}
             />
           </label>
+          {unitChoices.length > 2 && <UnitOrder form={form} setForm={setForm} readOnly={readOnly} />}
           </>)}
           <p className="muted">
             {bi(
@@ -616,6 +627,52 @@ function ItemDetails({
   );
 }
 
+/**
+ * The order the units are shown in, on billing's chips and in quick edit: the selling unit, then
+ * the rest, moved with the arrows. Untouched, the biggest come first.
+ */
+function UnitOrder({ form, setForm, readOnly }: { form: ItemForm; setForm: (fn: (f: ItemForm) => ItemForm) => void; readOnly: boolean }) {
+  const bi = useBi();
+  const { lang } = useSession();
+  const sell = formSellUnit(form);
+  const list = formUnitsInOrder(form);
+  const name = (u: UnitForm) => (lang === 'kn' && u.labelKn) || u.label || u.code;
+  return (
+    <div className="field" data-tour="item-unit-order">
+      <span>{bi('Order the units appear in', 'ಘಟಕಗಳು ಕಾಣುವ ಕ್ರಮ')}</span>
+      <ol className="unit-order">
+        {list.map((u, at) => (
+          <li key={u.code}>
+            <b>{name(u)}</b>
+            {u.code === sell ? (
+              <span className="muted">{bi('selling unit, always first', 'ಮಾರುವ ಘಟಕ, ಯಾವಾಗಲೂ ಮೊದಲು')}</span>
+            ) : (
+              !readOnly && (
+                <span className="unit-order-move">
+                  <button type="button" className="btn ghost small" disabled={at <= 1} onClick={() => setForm((f) => moveUnitOrder(f, u.code, -1))} aria-label={bi('Move ' + name(u) + ' up', name(u) + ' ಮೇಲೆ ಸರಿಸಿ')}>
+                    ▲
+                  </button>
+                  <button type="button" className="btn ghost small" disabled={at === list.length - 1} onClick={() => setForm((f) => moveUnitOrder(f, u.code, 1))} aria-label={bi('Move ' + name(u) + ' down', name(u) + ' ಕೆಳಗೆ ಸರಿಸಿ')}>
+                    ▼
+                  </button>
+                </span>
+              )
+            )}
+          </li>
+        ))}
+      </ol>
+      <span className="muted">
+        {bi('The same order shows in billing and in quick edit. Save to keep it.', 'ಬಿಲ್ಲಿಂಗ್ ಮತ್ತು ತ್ವರಿತ ತಿದ್ದುಪಡಿಯಲ್ಲೂ ಇದೇ ಕ್ರಮ. ಉಳಿಸಲು “ಉಳಿಸಿ” ಒತ್ತಿ.')}
+        {!readOnly && (form.unitOrder?.length ?? 0) > 0 && (
+          <button type="button" className="btn ghost small" onClick={() => setForm((f) => ({ ...f, unitOrder: [] }))}>
+            {bi('Biggest first', 'ದೊಡ್ಡದು ಮೊದಲು')}
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
 /** "Suggested ₹29 (₹0.058 / g, from 1 Kg) · Use": the next bigger unit's rate, filled in with one tap. */
 function Suggestion({ v, rate, base, from, onUse }: { v: number | null | undefined; rate: number | null | undefined; base: string; from?: string; onUse: (v: number) => void }) {
   const bi = useBi();
@@ -745,7 +802,7 @@ function ItemStock({ item, locs, stock, readOnly, onChanged }: { item: Item; loc
                     onChange={setCountUnit}
                     className="w-auto"
                     aria-label={bi('Unit', 'ಘಟಕ')}
-                    options={item.units.map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.code }))}
+                    options={orderedUnits(item).map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.code }))}
                   />
                 )}
                 {item.units.length === 1 && <span className="muted">{(lang === 'kn' && item.units[0]!.labelKn) || item.units[0]!.code}</span>}
@@ -940,8 +997,8 @@ const blankPack = (): PackRow => ({ size: '', price: '', from: '' });
 
 /**
  * "Price by pack size" on the base unit. It opens with one row per other unit that has a size and a
- * price (and the base unit's slabs), and every edit at once writes the base price (the smallest
- * pack's rate) and one slab per other pack into the form; a row from a unit also sets that unit's
+ * price (and the base unit's slabs), and every edit at once writes one slab per pack into the form;
+ * the price of one stays as it is (see applyPacks). A row from a unit also sets that unit's
  * price. Close keeps the values; Undo puts back the units as they were when the panel opened.
  */
 function PackPricer({ base, form, setForm }: { base: string; form: ItemForm; setForm: (fn: (f: ItemForm) => ItemForm) => void }) {
@@ -959,7 +1016,8 @@ function PackPricer({ base, form, setForm }: { base: string; form: ItemForm; set
     setForm((f) => applyPacks(f, next) ?? f);
   };
   const setRow = (k: number, patch: Partial<PackRow>) => edit(rows.map((x, j) => (j === k ? { ...x, ...patch } : x)));
-  const result = slabsFromPacks(rows.map((r) => ({ size: n(r.size), price: n(r.price), ...(r.from.trim() ? { from: n(r.from) } : {}) })));
+  const single = n(form.units[0]?.price ?? '');
+  const result = slabsFromPacks(rows.map((r) => ({ size: n(r.size), price: n(r.price), ...(r.from.trim() ? { from: n(r.from) } : {}) })), single);
   const qty = (g: number) => g + ' ' + base;
   if (!open) {
     return (
@@ -982,8 +1040,8 @@ function PackPricer({ base, form, setForm }: { base: string; form: ItemForm; set
       <b>{bi('Price by pack size', 'ಪ್ಯಾಕ್ ಗಾತ್ರದಿಂದ ಬೆಲೆ')}</b>
       <p className="muted">
         {bi(
-          'Each pack size in ' + base + ' and its price. The smallest pack sets the price of 1 ' + base + '; each bigger pack is a price from a quantity. Changes apply at once.',
-          'ಪ್ರತಿ ಪ್ಯಾಕ್‌ನ ಗಾತ್ರ (' + base + ') ಮತ್ತು ಬೆಲೆ. ಚಿಕ್ಕ ಪ್ಯಾಕ್ 1 ' + base + ' ಬೆಲೆ ನೀಡುತ್ತದೆ; ದೊಡ್ಡ ಪ್ಯಾಕ್‌ಗಳು ಪ್ರಮಾಣದಿಂದ ಬೆಲೆ ಆಗುತ್ತವೆ. ಬದಲಾವಣೆಗಳು ತಕ್ಷಣ ಅನ್ವಯವಾಗುತ್ತವೆ.',
+          'Each pack size in ' + base + ' and its price: each is a price from that quantity. The price of 1 ' + base + (single > 0 ? ' stays ' + formatRate(single) : ' starts at the smallest pack’s rate') + '. Changes apply at once.',
+          'ಪ್ರತಿ ಪ್ಯಾಕ್‌ನ ಗಾತ್ರ (' + base + ') ಮತ್ತು ಬೆಲೆ: ಆ ಪ್ರಮಾಣದಿಂದ ಆ ಬೆಲೆ. ' + (single > 0 ? '1 ' + base + ' ಬೆಲೆ ' + formatRate(single) + ' ಹಾಗೆಯೇ ಇರುತ್ತದೆ' : '1 ' + base + ' ಬೆಲೆ ಚಿಕ್ಕ ಪ್ಯಾಕ್‌ನಿಂದ ಶುರುವಾಗುತ್ತದೆ') + '. ಬದಲಾವಣೆಗಳು ತಕ್ಷಣ ಅನ್ವಯವಾಗುತ್ತವೆ.',
         )}
       </p>
       {rows.map((r, k) => {
@@ -1048,7 +1106,7 @@ function PackPricer({ base, form, setForm }: { base: string; form: ItemForm; set
       </div>
       {result && (
         <p className="muted">
-          {bi('Check', 'ಪರಿಶೀಲನೆ')}: {[...result.quotes].reverse().map((q) => qty(q.size) + ' → ' + formatRupees(q.amount)).join(', ')}
+          {bi('Check', 'ಪರಿಶೀಲನೆ')}: {'1 ' + base + ' → ' + formatRate(result.price) + ', '}{[...result.quotes].filter((q) => q.size !== 1).reverse().map((q) => qty(q.size) + ' → ' + formatRupees(q.amount)).join(', ')}
         </p>
       )}
     </div>

@@ -253,6 +253,16 @@ async function main() {
       const kept = (await call('/import/items', { method: 'POST', token: admin, body: { csv: plain, dry: false } })).body;
       check('a file without the column comes in', kept.applied, JSON.stringify(kept));
       check('and the code stays on the piece', ((await call('/items/' + parleId, { token: admin })).body.units[0].barcodes || []).includes('8901063010017'));
+      // The order the units are shown in, and the rest the file has no column for, stay too.
+      const p1 = (await call('/items/' + parleId, { token: admin })).body;
+      const last = p1.units[p1.units.length - 1].code;
+      const ordered = await call('/items/' + parleId, { method: 'PUT', token: admin, body: { ...p1, unitOrder: [last, 'nosuch', last], sellUnit: 'pc', defaultUnit: 'pack' } });
+      eq('an order for the units is saved, only units it has', JSON.stringify(ordered.body.unitOrder), JSON.stringify([last]));
+      const again = (await call('/import/items', { method: 'POST', token: admin, body: { csv: plain.replace(',24,113', ',24,114'), dry: false } })).body;
+      check('a file with a new price comes in', again.applied && again.changed === 1, JSON.stringify(again));
+      const p2 = (await call('/items/' + parleId, { token: admin })).body;
+      check('and the order, the selling and the counting unit stay', JSON.stringify(p2.unitOrder) === JSON.stringify([last]) && p2.sellUnit === 'pc' && p2.defaultUnit === 'pack', JSON.stringify(p2));
+      await call('/items/' + parleId, { method: 'PUT', token: admin, body: { ...p1, units: p2.units } });
       const twice = 'name_en,unit_code,price,barcodes' + String.fromCharCode(10) + 'Copy biscuit,pc,5,8901063010017';
       const clash = (await call('/import/items', { method: 'POST', token: admin, body: { csv: twice, dry: true } })).body;
       check('a file giving the code to a second item is refused', clash.errors.some((e) => /8901063010017/.test(e.message) && e.row === 2), JSON.stringify(clash));

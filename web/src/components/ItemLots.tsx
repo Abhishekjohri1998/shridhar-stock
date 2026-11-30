@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { describeQty, pickName, type Item, type Location, type Lot, type StockLevel } from '@stock/core';
+import { describeQty, orderedUnits, pickName, type Item, type Location, type Lot, type StockLevel } from '@stock/core';
 import { http } from '../lib/api';
 import { useLive } from '../lib/live';
 import { useLoad, useSession } from '../lib/session';
@@ -132,7 +132,7 @@ export function ItemLots({ item, locs, stock = [], readOnly = false }: { item: P
               <span>{bi('Quantity', 'ಪ್ರಮಾಣ')}</span>
               <div className="bar mb-0">
                 <input inputMode="decimal" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} />
-                {item.units.length > 1 && <Select className="w-auto" value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} options={item.units.map((u) => ({ value: u.code, label: u.code }))} />}
+                {item.units.length > 1 && <Select className="w-auto" value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} options={orderedUnits(item).map((u) => ({ value: u.code, label: u.code }))} />}
               </div>
             </label>
           </div>

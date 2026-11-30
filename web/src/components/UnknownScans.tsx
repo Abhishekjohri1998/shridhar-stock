@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { itemMatches, pickName, sellUnitOf, type Item, type UnknownScan } from '@stock/core';
+import { itemMatches, orderedUnits, pickName, sellUnitOf, type Item, type UnknownScan } from '@stock/core';
 import { http } from '../lib/api';
 import { useLive } from '../lib/live';
 import { useLoad, useSession } from '../lib/session';
@@ -121,7 +121,7 @@ export function UnknownScans({ items }: { items: Item[] }) {
                     value={unit}
                     onChange={setUnit}
                     aria-label={bi('Unit this barcode is on', 'ಈ ಬಾರ್‌ಕೋಡ್ ಇರುವ ಘಟಕ')}
-                    options={chosen.units.map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.label || u.code }))}
+                    options={orderedUnits(chosen).map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.label || u.code }))}
                   />
                   <button type="button" className="btn primary" disabled={busy} onClick={() => void link(s.code)}>
                     {bi('Link', 'ಜೋಡಿಸಿ')}

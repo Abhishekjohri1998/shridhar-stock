@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { describeQty, formatRate, sellPriceOf, isLow, itemMatches, lowAtOf, pickName, sortItems, totalsByItem, DEFAULT_SORT_DIR, ITEM_SORTS, type Item, type ItemSort, type Lang, type PriceVolatility, type SortDir } from '@stock/core';
+import { describeQty, formatRate, itemBarcodes, orderedUnits, sellPriceOf, isLow, itemMatches, lowAtOf, pickName, sortItems, totalsByItem, DEFAULT_SORT_DIR, ITEM_SORTS, type Item, type ItemSort, type Lang, type PriceVolatility, type SortDir } from '@stock/core';
 import { api, http } from '../../lib/api';
+import { MoreRows, useMore } from '../../components/More';
 import { Select } from '../../components/Select';
 import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
@@ -29,6 +30,15 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
   const base = '/admin/inventory';
   const [params, setParams] = useSearchParams();
   const onlyLow = params.get('low') === '1';
+  // Only the products the shop has put a barcode on (?bar=1).
+  const onlyBar = params.get('bar') === '1';
+  /** One of the list's checkboxes, in the URL beside whatever else is there. */
+  const setFlag = (key: 'low' | 'bar', on: boolean) => {
+    const next = new URLSearchParams(params);
+    if (on) next.set(key, '1');
+    else next.delete(key);
+    setParams(next);
+  };
   // Quick edit (?quick=price or ?quick=stock): every item as one row of boxes. Admin only.
   const quickParam = params.get('quick');
   const quick: QuickMode | null = !readOnly && (quickParam === 'price' || quickParam === 'stock') ? quickParam : null;
@@ -38,7 +48,9 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
     else next.delete('quick');
     setParams(next, { replace: true });
   };
-  const [q, setQ] = useState('');
+  const [typed, setQ] = useState('');
+  // The list follows the search box a beat behind, so typing never waits for it to be drawn.
+  const q = useDeferredValue(typed);
   const [showAll, setShowAll] = useState(false);
   const [note, setNote] = useState('');
   const live = useLive('stock', 'items');
@@ -96,6 +108,10 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
     };
   }, [placeId, live]);
 
+  // What the list is of: a new search, filter, sort or category starts it from the top again.
+  const listKey = [q, sortBy, sortDir, params.get('cat') ?? '', params.get('place') ?? '', onlyLow, onlyBar, showAll].join('|');
+  const list = useMore(value?.items.length ?? 0, listKey);
+
   if (error) return <div className="msg err">{error}</div>;
   if (!value) return <Loading />;
   const { items, stock, locs, facts } = value;
@@ -123,7 +139,8 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
     else next.set('cat', c);
     setParams(next);
   };
-  const visible = items.filter((i) => (showAll || i.active) && (!onlyLow || (i.active && low(i))));
+  const hasBar = (i: Item) => itemBarcodes(i).length > 0;
+  const visible = items.filter((i) => (showAll || i.active) && (!onlyLow || (i.active && low(i))) && (!onlyBar || hasBar(i)));
   const catRows = (() => {
     const counts = new Map<string, number>();
     for (const i of visible) counts.set(catOf(i), (counts.get(catOf(i)) ?? 0) + 1);
@@ -152,7 +169,7 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
   const place = placeId ? locs.find((l) => l.id === placeId) : undefined;
   const pd = placeData && placeData.id === placeId ? placeData : null;
   const dirSign = sortDir === 'desc' ? -1 : 1;
-  const keep = (id: string) => byId.has(id) && (showAll || byId.get(id)!.active);
+  const keep = (id: string) => byId.has(id) && (showAll || byId.get(id)!.active) && (!onlyBar || hasBar(byId.get(id)!));
   const placeNow = pd ? pd.now.filter((r) => keep(r.itemId)).sort((a, b) => dirSign * (a.qty - b.qty)) : [];
   const placeBefore = pd ? pd.before.filter((r) => keep(r.itemId)) : [];
   const nameCell = (i: Item) => (
@@ -163,6 +180,7 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
     </td>
   );
   const lowCount = items.filter((i) => i.active && low(i)).length;
+  const barCount = items.filter((i) => (showAll || i.active) && hasBar(i)).length;
   // Quick edit shows the items the list would show; the category and place lists stay as they are,
   // so a category or place can be opened first. In a place: what is there now, then what was.
   const quickOn = quick != null && !showCats && !showPlaces;
@@ -180,7 +198,7 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
       {note && <div className="msg ok">{note}</div>}
       {!readOnly && value && <UnknownScans items={value.items} />}
       <div className="bar">
-        <input className="grow" data-tour="inventory-search" placeholder={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="grow" data-tour="inventory-search" placeholder={t('common.search')} value={typed} onChange={(e) => setQ(e.target.value)} />
         {!readOnly && (
           // With a category open, the new item starts in that category.
           <Link className="btn primary" to={'/admin/inventory/new' + (cat != null && cat !== NO_CAT ? '?category=' + encodeURIComponent(cat) : '')} data-tour="inventory-new">
@@ -200,8 +218,12 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
       </div>
       <div className="bar">
         <label className="check" data-tour="inventory-low">
-          <input type="checkbox" checked={onlyLow} onChange={(e) => setParams({ ...(e.target.checked ? { low: '1' } : {}), ...(quick ? { quick } : {}) })} />
+          <input type="checkbox" checked={onlyLow} onChange={(e) => setFlag('low', e.target.checked)} />
           {t('stock.onlyLow')} ({lowCount})
+        </label>
+        <label className="check" data-tour="inventory-barcode">
+          <input type="checkbox" checked={onlyBar} onChange={(e) => setFlag('bar', e.target.checked)} />
+          {bi('With barcode', 'ಬಾರ್‌ಕೋಡ್ ಇರುವವು')} ({barCount})
         </label>
         <label className="check">
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
@@ -281,11 +303,11 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
           </div>
           <p className="muted">
             {quick === 'price'
-              ? bi('Change a price and leave the box (or press Enter): it is saved for that unit.', 'ಬೆಲೆ ಬದಲಿಸಿ ಬಾಕ್ಸ್‌ನಿಂದ ಹೊರಗೆ ಬನ್ನಿ (ಅಥವಾ Enter ಒತ್ತಿ): ಆ ಘಟಕಕ್ಕೆ ಉಳಿಸಲಾಗುತ್ತದೆ.')
+              ? bi('Change a price and leave the box (or press Enter): it is saved for that unit. A price under a box is what its bigger unit makes it: tap it to use it.', 'ಬೆಲೆ ಬದಲಿಸಿ ಬಾಕ್ಸ್‌ನಿಂದ ಹೊರಗೆ ಬನ್ನಿ (ಅಥವಾ Enter ಒತ್ತಿ): ಆ ಘಟಕಕ್ಕೆ ಉಳಿಸಲಾಗುತ್ತದೆ. ಬಾಕ್ಸ್ ಕೆಳಗಿನ ಬೆಲೆ ದೊಡ್ಡ ಘಟಕದಿಂದ ಬರುವ ಸಲಹೆ: ಬಳಸಲು ಒತ್ತಿ.')
               : bi('Type a number, pick what to do — add stock, set the count, or take out damaged, expired or other — then Save.', 'ಸಂಖ್ಯೆ ಬರೆಯಿರಿ, ಏನು ಮಾಡಬೇಕು ಎಂದು ಆರಿಸಿ — ಸ್ಟಾಕ್ ಸೇರಿಸಿ, ಎಣಿಕೆ ಉಳಿಸಿ, ಅಥವಾ ಹಾಳಾದ, ಅವಧಿ ಮುಗಿದ ಅಥವಾ ಬೇರೆ ಕಾರಣಕ್ಕೆ ತೆಗೆಯಿರಿ — ನಂತರ “ಉಳಿಸಿ” ಒತ್ತಿ.')}
           </p>
           {/* In a place, its items are still loading (or failed, said above). */}
-          {inPlace && !pd ? null :<QuickEdit mode={quick!} items={quickItems} locs={locs} stock={stock} onChanged={reload} />}
+          {inPlace && !pd ? null :<QuickEdit mode={quick!} listKey={listKey} items={quickItems} locs={locs} stock={stock} onChanged={reload} />}
         </>
       )}
       {inPlace && pd && !quickOn && (
@@ -374,7 +396,7 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
       {showCats && items.length > 0 && catRows.length === 0 && <div className="card">{bi('No items here.', 'ಇಲ್ಲಿ ಸಾಮಾನು ಇಲ್ಲ.')}</div>}
       {!showCats && !showPlaces && !inPlace && !quickOn && items.length > 0 && shown.length === 0 && (
         <div className="card" data-tour="inventory-list">
-          {onlyLow ? bi('Nothing is running low. Good.', 'ಏನೂ ಮುಗಿಯುತ್ತಿಲ್ಲ. ಒಳ್ಳೆಯದು.') : bi('No item matches. Try another name, or add it with “New item”.', 'ಯಾವ ಸಾಮಾನೂ ಹೊಂದುತ್ತಿಲ್ಲ. ಬೇರೆ ಹೆಸರು ನೋಡಿ, ಅಥವಾ “ಹೊಸ ಸಾಮಾನು” ಒತ್ತಿ ಸೇರಿಸಿ.')}
+          {onlyLow && !onlyBar && !q.trim() ? bi('Nothing is running low. Good.', 'ಏನೂ ಮುಗಿಯುತ್ತಿಲ್ಲ. ಒಳ್ಳೆಯದು.') : onlyBar && !onlyLow && !q.trim() ? bi('No product has a barcode yet. Add one on the item’s page, under its unit.', 'ಇನ್ನೂ ಯಾವ ಸಾಮಾನಿಗೂ ಬಾರ್‌ಕೋಡ್ ಇಲ್ಲ. ಸಾಮಾನಿನ ಪುಟದಲ್ಲಿ ಅದರ ಘಟಕದ ಕೆಳಗೆ ಸೇರಿಸಿ.') : bi('No item matches. Try another name, or add it with “New item”.', 'ಯಾವ ಸಾಮಾನೂ ಹೊಂದುತ್ತಿಲ್ಲ. ಬೇರೆ ಹೆಸರು ನೋಡಿ, ಅಥವಾ “ಹೊಸ ಸಾಮಾನು” ಒತ್ತಿ ಸೇರಿಸಿ.')}
         </div>
       )}
       {!showCats && !showPlaces && !inPlace && !quickOn && shown.length > 0 && (
@@ -388,7 +410,7 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {shown.map((i) => {
+              {shown.slice(0, list.shown).map((i) => {
                 const total = totals.get(i.id) ?? 0;
                 const isLowNow = i.active && low(i);
                 return (
@@ -396,8 +418,13 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
                     <td>
                       <div className="name">{pickName(i.nameEn, i.nameKn, lang)}</div>
                       <div className="muted">
-                        {[lang === 'kn' ? i.nameEn : i.nameKn, i.units.map((u) => u.code).join(' · '), shop && i.racks[shop.id]].filter(Boolean).join(' · ')}
+                        {[lang === 'kn' ? i.nameEn : i.nameKn, orderedUnits(i).map((u) => u.code).join(' · '), shop && i.racks[shop.id]].filter(Boolean).join(' · ')}
                       </div>
+                      {onlyBar && (
+                        <div className="muted inv-codes">
+                          {bi('Barcode', 'ಬಾರ್‌ಕೋಡ್')} {itemBarcodes(i).map((b) => b.code + (i.units.length > 1 ? ' (' + b.unit + ')' : '')).join(', ')}
+                        </div>
+                      )}
                       <div className="inv-price-under">
                         <PriceOf i={i} lang={lang} />
                       </div>
@@ -428,6 +455,7 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
               })}
             </tbody>
           </Table>
+          <MoreRows shown={list.shown} showMore={list.showMore} more={shown.length > list.shown} total={shown.length} />
         </div>
       )}
     </>

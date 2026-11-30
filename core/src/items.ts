@@ -149,6 +149,12 @@ export function checkItem(input: ItemInput): Checked<ItemInput> {
   // The same for the unit billing sells in.
   const su = String(input.sellUnit ?? '').trim();
   const sellUnit = su ? units.find((u) => unitKey(u.code) === unitKey(su))?.code : undefined;
+  // The order the units are shown in: only units the item has, each once.
+  const unitOrder: string[] = [];
+  for (const c of Array.isArray(input.unitOrder) ? input.unitOrder : []) {
+    const code = units.find((u) => unitKey(u.code) === unitKey(String(c ?? '')))?.code;
+    if (code && !unitOrder.includes(code)) unitOrder.push(code);
+  }
   const suppliers: string[] = [];
   for (const s of input.suppliers ?? []) {
     const id = String(s ?? '').trim();
@@ -166,6 +172,7 @@ export function checkItem(input: ItemInput): Checked<ItemInput> {
       units,
       ...(defaultUnit ? { defaultUnit } : {}),
       ...(sellUnit ? { sellUnit } : {}),
+      ...(unitOrder.length ? { unitOrder } : {}),
       ...(suppliers.length ? { suppliers } : {}),
       aliases,
       racks,

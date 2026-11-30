@@ -115,6 +115,7 @@ unitRoutes.put(
       if (newCode != null) {
         if (it.defaultUnit) it.defaultUnit = swap(it.defaultUnit);
         if (it.sellUnit) it.sellUnit = swap(it.sellUnit);
+        if (it.unitOrder) it.unitOrder = it.unitOrder.map((c) => swap(c)!);
         it.aliases = it.aliases.map((a) => (a.unit ? { ...a, unit: swap(a.unit) } : a));
         if (it.lowAt) it.lowAt = { ...it.lowAt, unit: swap(it.lowAt.unit)! };
         if (it.lowAtPlace) it.lowAtPlace = Object.fromEntries(Object.entries(it.lowAtPlace).map(([k, v]) => [k, { ...v, unit: swap(v.unit)! }]));

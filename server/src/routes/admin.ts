@@ -967,7 +967,13 @@ adminRoutes.post(
           })
         : raw.units;
       const merged: ItemInput = old
-        ? { ...raw, units, racks: { ...old.racks, ...raw.racks }, ...(!raw.lowAt && !raw.reorderAt && oldLow ? { lowAt: oldLow } : {}), ...(Object.keys(oldPlaceLow).length || raw.lowAtPlace ? { lowAtPlace: { ...oldPlaceLow, ...raw.lowAtPlace } } : {}), active: raw.active ?? old.active }
+        ? {
+            // What the spreadsheet has no column for stays as it was.
+            ...(old.defaultUnit ? { defaultUnit: old.defaultUnit } : {}),
+            ...(old.sellUnit ? { sellUnit: old.sellUnit } : {}),
+            ...(old.unitOrder ? { unitOrder: old.unitOrder } : {}),
+            ...(old.suppliers ? { suppliers: old.suppliers } : {}),
+            ...raw, units, racks: { ...old.racks, ...raw.racks }, ...(!raw.lowAt && !raw.reorderAt && oldLow ? { lowAt: oldLow } : {}), ...(Object.keys(oldPlaceLow).length || raw.lowAtPlace ? { lowAtPlace: { ...oldPlaceLow, ...raw.lowAtPlace } } : {}), active: raw.active ?? old.active }
         : raw;
       const r = checkItem(merged);
       if (!r.ok) {
