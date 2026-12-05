@@ -845,6 +845,20 @@ async function ledger() {
   check('the base unit stays first in what is saved', back.units[0].code === 'gm' && back.units[0].perBase === 1);
 }
 
+// What sells most comes first in billing's search (build 100).
+{
+  const unit = (code, perBase, price = 1) => ({ code, label: code, labelKn: '', perBase, price });
+  const sugar = { nameEn: 'Sugar', nameKn: 'ಸಕ್ಕರೆ', sellUnit: 'Kg', units: [unit('gm', 1), unit('500g', 500), unit('Kg', 1000), unit('Bag', 50000)] };
+  const codes = (sold) => C.unitsBySales(sugar, sold).map((u) => u.code).join();
+  check('nothing sold: the selling unit and the shop\'s order', codes({}) === 'Kg,Bag,500g,gm', codes({}));
+  check('500g sold most: it comes first', codes({ '500g': 12, Kg: 4 }) === '500g,Kg,Bag,gm', codes({ '500g': 12, Kg: 4 }));
+  check('equal sales keep the item\'s order', codes({ Bag: 2, gm: 2 }) === 'Bag,gm,Kg,500g', codes({ Bag: 2, gm: 2 }));
+  check('the item itself is not reordered', sugar.units[0].code === 'gm');
+  const item = { nameEn: 'Sugar', nameKn: 'ಸಕ್ಕರೆ', aliases: [{ text: 'sakkare' }] };
+  check('match tiers: exact, start, word start, other', [C.matchTier(item, 'sugar'), C.matchTier(item, 'su'), C.matchTier({ nameEn: 'White sugar', nameKn: '' }, 'sug'), C.matchTier(item, 'ಸಕ್ಕ')].join() === '0,1,2,1');
+  check('an other name counts as a name', C.matchTier(item, 'sakkare') === 0);
+}
+
 // Quick edit suggests each box from its bigger neighbour, as the prices are typed (chali Adaki).
 {
   const unit = (code, perBase, price) => ({ code, label: code, labelKn: '', perBase, price });

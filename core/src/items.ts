@@ -238,6 +238,20 @@ export function itemMatches(
 }
 
 /**
+ * How well a query finds an item, for putting the best first: 0 a name (or other name) that is
+ * exactly what was typed, 1 one that starts with it, 2 a word in one that starts with it, 3 any
+ * other match (by sound, a barcode). Only meaningful for an item itemMatches found.
+ */
+export function matchTier(item: { nameEn: string; nameKn: string; aliases?: Alias[] }, query: string): number {
+  const plain = plainSearchText(query);
+  const names = [item.nameEn, item.nameKn, ...(item.aliases ?? []).map((a) => a.text)].map((n) => plainSearchText(n)).filter(Boolean);
+  if (names.some((n) => n === plain)) return 0;
+  if (names.some((n) => n.startsWith(plain))) return 1;
+  if (names.some((n) => n.includes(' ' + plain))) return 2;
+  return 3;
+}
+
+/**
  * The unit of the other name the search reached, when that name has one: "HG box" on an alias
  * {text: 'HG box', unit: 'Box'} answers 'Box'. The search must go past the name's first word (or
  * be the whole of a one-word name), so a bare "HG" still means the item, in its selling unit.

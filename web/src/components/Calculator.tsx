@@ -48,6 +48,9 @@ export function CalculatorButton() {
     let at: { x: number; y: number } | null = null;
     const down = (e: PointerEvent) => {
       if (!isNumberBox(e.target as Element)) return;
+      // Not for the pen: it rests on the box before it writes, and the calculator took the box away
+      // from under it. A finger's long press still opens it.
+      if (e.pointerType === 'pen') return;
       const box = e.target as HTMLInputElement;
       at = { x: e.clientX, y: e.clientY };
       timer = setTimeout(() => openFor(box), 600);

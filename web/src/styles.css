@@ -965,6 +965,7 @@ img, svg.ink { max-width: 100%; }
 .qe-row .btn.small { padding: 0 10px; white-space: nowrap; }
 .qe-now { font-weight: 700; color: var(--ink-900); white-space: nowrap; }
 .more-rows { padding: 10px; text-align: center; }
+.cat-rename { margin-left: 8px; vertical-align: middle; }
 .qe-hint { display: block; margin-top: 4px; width: 88px; min-height: 32px; padding: 2px 6px; border: 1px dashed var(--line-strong); border-radius: 8px; background: transparent; color: var(--brand-700); font-size: 0.8rem; font-weight: 700; text-align: right; cursor: pointer; font-variant-numeric: tabular-nums; }
 .qe-hint:hover { background: var(--brand-wash); }
 .qe-note { margin-top: 4px; font-size: 0.8rem; max-width: 200px; }

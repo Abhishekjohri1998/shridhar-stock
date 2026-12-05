@@ -2,6 +2,7 @@ import { env } from '../env';
 import { getRepo } from '../store';
 import { billingClient, type BillingClient } from './client';
 import { emit } from '../events';
+import { forgetSalesRank } from '../salesRank';
 import { pushGiven } from './push';
 import { backfillMoreInk, eraseFloor, syncCustomers, pollDelay, recordLink, syncOnce, POLL_ACTIVE_WINDOW_MS, type SyncResult } from './sync';
 
@@ -72,6 +73,8 @@ export function syncNow(force = false): Promise<SyncResult | null> {
       }
       if (r.newBills || r.posted || r.reversed) {
         lastChangeAt = Date.now();
+        // What sells most, for billing's search, is counted again with these in (build 100).
+        forgetSalesRank();
         emit('bills');
       }
       emit('link', { roles: [] });

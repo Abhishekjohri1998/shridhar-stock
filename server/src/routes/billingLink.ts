@@ -19,6 +19,8 @@ import {
   sellUnitOf,
   unitsSellFirst,
   unitRate1,
+  matchTier,
+  unitsBySales,
 } from '@stock/core';
 import { issueToken, publicPerson, renewablePerson } from '../auth';
 import { ERASE_MODES, makeBackup, validateBackup } from '../backup';
@@ -31,6 +33,7 @@ import { getRepo } from '../store';
 import { settingsOf } from '../setup';
 import { putDraft } from '../billing/drafts';
 import { noteUnknownScan } from '../barcodes';
+import { salesRank, type SalesRank } from '../salesRank';
 
 /**
  * What the billing server asks stock while a bill is written: items as the counter types, the
@@ -64,26 +67,41 @@ billingLinkRoutes.get(
   handler(async (req, res) => {
     const q = String(req.query.q ?? '').trim();
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 8));
-    const items = q ? (await getRepo().listItems()).filter((i) => i.active && itemMatches(i, q)).slice(0, limit) : [];
+    const found = q ? (await getRepo().listItems()).filter((i) => i.active && itemMatches(i, q)) : [];
+    // The best name match first, then what sells most (build 100): typing "su" puts the sugar the
+    // shop sells every day above the soap it sold once.
+    const rank = found.length ? await salesRank() : null;
+    const sold = (i: Item) => rank?.lines.get(i.id) ?? 0;
+    const items = found
+      .map((i) => ({ i, tier: matchTier(i, q), n: sold(i) }))
+      .sort((a, b) => a.tier - b.tier || b.n - a.n)
+      .slice(0, limit)
+      .map((x) => x.i);
     res.json({
       items: items.map((i) => {
         // Typed through an other name tied to a unit ("HG box" -> Box): billing picks that unit.
         const au = matchedAliasUnit(i, q);
-        return linkItem(i, au ? findUnit(i, au)?.code : undefined);
+        return linkItem(i, au ? findUnit(i, au)?.code : undefined, rank);
       }),
     });
   }),
 );
 
-/** An item as billing sees it: names, units sell-first with their rates, never the cost. */
-function linkItem(i: Item, matchedUnit?: string) {
+/**
+ * An item as billing sees it: names, units with their rates, never the cost. The unit sold most
+ * lately comes first and is the one a pick fills the line with (build 100); with nothing sold yet,
+ * the selling unit, then the shop's own order.
+ */
+function linkItem(i: Item, matchedUnit?: string, rank?: SalesRank | null) {
+  const sold = rank?.units.get(i.id) ?? {};
+  const units = unitsBySales(i, sold);
+  const top = units[0] && (sold[units[0].code] ?? 0) > 0 ? units[0] : null;
   return {
     id: i.id,
     nameEn: i.nameEn,
     nameKn: i.nameKn,
-    // The unit it is sold in first (else the default unit), so billing's chips lead with it.
-    sellUnit: sellUnitOf(i).code,
-    units: unitsSellFirst(i).map((u) => ({
+    sellUnit: (top ?? sellUnitOf(i)).code,
+    units: units.map((u) => ({
       code: u.code,
       label: u.label,
       labelKn: u.labelKn,

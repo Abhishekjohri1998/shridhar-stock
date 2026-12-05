@@ -163,6 +163,8 @@ export const api = {
   addItem: (i: ItemInput) => request<Item>('/items', send('POST', i)),
   saveItem: (id: string, i: ItemInput) => request<Item>('/items/' + id, send('PUT', i)),
   categories: () => request<string[]>('/categories'),
+  renameCategory: (from: string, to: string) =>
+    request<{ changed: number; to: string }>('/categories/rename', { method: 'POST', body: JSON.stringify({ from, to }) }),
   racks: () => request<Record<string, string[]>>('/racks'),
   translit: () => request<Record<string, string>>('/admin/translit'),
   learnTranslit: (words: Record<string, string>) => request<Record<string, string>>('/admin/translit', send('PUT', words)),

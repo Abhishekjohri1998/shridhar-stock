@@ -53,6 +53,9 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
   const q = useDeferredValue(typed);
   const [showAll, setShowAll] = useState(false);
   const [note, setNote] = useState('');
+  /** A category being renamed in the category list (build 100). */
+  const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
+  const [renameBusy, setRenameBusy] = useState(false);
   const live = useLive('stock', 'items');
   const { value, error, reload } = useLoad(async () => {
     const [items, stock, locs, facts] = await Promise.all([
@@ -185,6 +188,25 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
   // so a category or place can be opened first. In a place: what is there now, then what was.
   const quickOn = quick != null && !showCats && !showPlaces;
   const quickItems = inPlace ? [...placeNow, ...placeBefore].map((r) => byId.get(r.itemId)!) : shown;
+
+  const saveRename = async () => {
+    if (!renaming) return;
+    setRenameBusy(true);
+    try {
+      const r = await api.renameCategory(renaming.from, renaming.to.trim());
+      setNote(
+        r.to
+          ? bi(renaming.from + ' is now ' + r.to + ' (' + r.changed + ' items).', renaming.from + ' ಈಗ ' + r.to + ' (' + r.changed + ' ಸಾಮಾನು).')
+          : bi(renaming.from + ' removed: its ' + r.changed + ' items have no category now.', renaming.from + ' ತೆಗೆಯಲಾಗಿದೆ: ಅದರ ' + r.changed + ' ಸಾಮಾನುಗಳಿಗೆ ಈಗ ವರ್ಗ ಇಲ್ಲ.'),
+      );
+      setRenaming(null);
+      reload();
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRenameBusy(false);
+    }
+  };
 
   const recount = async () => {
     const r = await api.recount();
@@ -378,16 +400,54 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {catRows.map(([c, n]) => (
-                <tr key={c || NO_CAT} className="link" onClick={() => openCat(c || NO_CAT)}>
-                  <td>
-                    <div className="name">{c || bi('No category', 'ವರ್ಗ ಇಲ್ಲ')}</div>
-                  </td>
-                  <td className="num">
-                    <b>{n}</b>
-                  </td>
-                </tr>
-              ))}
+              {catRows.map(([c, n]) =>
+                renaming && renaming.from === c ? (
+                  <tr key={c}>
+                    <td colSpan={2}>
+                      <form
+                        className="bar mb-0"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void saveRename();
+                        }}
+                      >
+                        <input className="grow" autoFocus value={renaming.to} onChange={(e) => setRenaming({ ...renaming, to: e.target.value })} aria-label={bi('New name for ' + c, c + ' ಹೊಸ ಹೆಸರು')} maxLength={60} />
+                        <button className="btn primary small" disabled={renameBusy || renaming.to.trim() === c}>{bi('Save', 'ಉಳಿಸಿ')}</button>
+                        <button type="button" className="btn ghost small" onClick={() => setRenaming(null)}>
+                          {bi('Cancel', 'ರದ್ದು')}
+                        </button>
+                      </form>
+                      <div className="muted">
+                        {bi('All ' + n + ' items in it move to the new name. A name another category has puts the two together.', 'ಇದರ ' + n + ' ಸಾಮಾನುಗಳೂ ಹೊಸ ಹೆಸರಿಗೆ ಹೋಗುತ್ತವೆ. ಬೇರೆ ವರ್ಗದ ಹೆಸರು ಕೊಟ್ಟರೆ ಎರಡೂ ಒಂದಾಗುತ್ತವೆ.')}
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={c || NO_CAT} className="link" onClick={() => openCat(c || NO_CAT)}>
+                    <td>
+                      <div className="name">
+                        {c || bi('No category', 'ವರ್ಗ ಇಲ್ಲ')}
+                        {c && !readOnly && (
+                          <button
+                            type="button"
+                            className="btn ghost small cat-rename"
+                            aria-label={bi('Rename ' + c, c + ' ಹೆಸರು ಬದಲಿಸಿ')}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRenaming({ from: c, to: c });
+                            }}
+                          >
+                            ✎ {bi('Rename', 'ಹೆಸರು ಬದಲಿಸಿ')}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                    <td className="num">
+                      <b>{n}</b>
+                    </td>
+                  </tr>
+                ),
+              )}
             </tbody>
           </Table>
         </div>

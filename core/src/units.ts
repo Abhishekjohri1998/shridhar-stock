@@ -101,6 +101,20 @@ export function orderedUnits(item: Pick<Item, 'units'> & { defaultUnit?: string;
   return orderUnits(item.units, sellUnitOf(item).code, item.unitOrder);
 }
 
+/**
+ * The units with the ones sold most first (`sold`: bill lines per unit code, lately), the rest in
+ * the item's own order (orderedUnits). With nothing sold yet, simply orderedUnits.
+ */
+export function unitsBySales(
+  item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string; unitOrder?: string[] },
+  sold: Record<string, number> = {},
+): ItemUnit[] {
+  const base = orderedUnits(item);
+  const n = (u: ItemUnit) => sold[u.code] ?? 0;
+  // Stable: units sold equally stay in the item's order.
+  return [...base].sort((a, b) => n(b) - n(a));
+}
+
 /** The item's units with the selling one first and the rest in the order the shop set (orderedUnits). */
 export function unitsSellFirst(item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string; unitOrder?: string[] }): ItemUnit[] {
   return orderedUnits(item);

@@ -269,6 +269,23 @@ async function main() {
     }
 
 
+    // Categories renamed (build 100): every item moves; a name another has joins them; empty takes them out.
+    {
+      const mk = (nameEn, category) => call('/items', { method: 'POST', token: admin, body: { nameEn, nameKn: '', category, aliases: [], racks: {}, units: [{ code: 'pc', label: 'pc', labelKn: '', perBase: 1, price: 1 }] } });
+      const a = (await mk('Cat test A', 'Bisket')).body;
+      const b = (await mk('Cat test B', 'Bisket')).body;
+      const c = (await mk('Cat test C', 'Biscuits')).body;
+      const r1 = (await call('/categories/rename', { method: 'POST', token: admin, body: { from: 'bisket', to: 'biscuits' } })).body;
+      check('a misspelt category renamed: both items move, joined under the spelling that was there', r1.changed === 2 && r1.to === 'Biscuits', JSON.stringify(r1));
+      const cats = (await call('/categories', { token: admin })).body;
+      check('and the old name is gone from the list', cats.includes('Biscuits') && !cats.includes('Bisket'), JSON.stringify(cats));
+      eq('the item says so', (await call('/items/' + a.id, { token: admin })).body.category, 'Biscuits');
+      const r2 = (await call('/categories/rename', { method: 'POST', token: admin, body: { from: 'Biscuits', to: '' } })).body;
+      check('an empty name takes all three out of any category', r2.changed === 3 && !('category' in (await call('/items/' + c.id, { token: admin })).body), JSON.stringify(r2));
+      eq('a worker cannot rename', (await call('/categories/rename', { method: 'POST', body: { from: 'x', to: 'y' } })).status, 401);
+      for (const it of [a, b, c]) await call('/items/' + it.id, { method: 'PUT', token: admin, body: { ...(await call('/items/' + it.id, { token: admin })).body, active: false } });
+    }
+
     // Other names: the item form's own path (chips -> form -> input), on add and on edit.
     {
       const F = require('../core/dist/cjs');

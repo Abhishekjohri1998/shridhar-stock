@@ -432,6 +432,35 @@ adminRoutes.get(
   }),
 );
 
+/**
+ * A category renamed: every item in it moves to the new name (build 100). A name another category
+ * already has puts the two together. An empty new name takes the items out of any category.
+ */
+adminRoutes.post(
+  '/categories/rename',
+  admin,
+  handler(async (req, res) => {
+    const body = z.object({ from: z.string().trim().min(1).max(60), to: z.string().trim().max(60) }).parse(req.body);
+    const repo = getRepo();
+    const at = new Date().toISOString();
+    const same = (c: string | undefined) => String(c ?? '').trim().toLowerCase() === body.from.toLowerCase();
+    // A category already spelt another way ("drinks" beside "Drinks"): join it under that spelling.
+    const join = body.to
+      ? (await repo.listItems()).find((i) => !same(i.category) && String(i.category ?? '').trim().toLowerCase() === body.to.toLowerCase())
+      : undefined;
+    const to = join ? String(join.category ?? '').trim() : body.to;
+    let changed = 0;
+    for (const item of await repo.listItems()) {
+      if (!same(item.category)) continue;
+      const { category: _old, ...rest } = item;
+      await repo.saveItem({ ...rest, ...(to ? { category: to } : {}), updatedAt: at });
+      changed++;
+    }
+    if (changed) emit('items');
+    res.json({ changed, to });
+  }),
+);
+
 /** The racks items already use at each place, for the rack boxes to suggest. Keyed by place id. */
 adminRoutes.get(
   '/racks',
