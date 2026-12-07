@@ -164,6 +164,14 @@ async function main() {
       const pkt = await link('/barcode?code=8909081007804');
       check('a scanned code finds its item, in the packet', pkt.status === 200 && pkt.body.item.id === bingo.id && pkt.body.item.matchedUnit === 'pkt' && pkt.body.item.units.some((u) => u.code === 'pkt' && u.price === 5), JSON.stringify(pkt));
       check('with no cost and no codes sent', !JSON.stringify(pkt.body).includes('cost') && !JSON.stringify(pkt.body).includes('barcodes'), JSON.stringify(pkt.body));
+      {
+        // Build 101: a cost the shop has set goes along, for the line under the bill (the owner's asking).
+        const priced = { ...bingo, units: bingo.units.map((u) => (u.code === 'pkt' ? { ...u, cost: 3.5 } : u)) };
+        const r = await fetch(on.base + '/api/items/' + bingo.id, { method: 'PUT', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(priced) });
+        check('(the cost was saved)', r.status === 200);
+        const again = (await link('/barcode?code=8909081007804')).body.item;
+        check('a unit with a cost sends it; one without, none', again.units.find((u) => u.code === 'pkt').cost === 3.5 && !('cost' in again.units.find((u) => u.code === 'box')), JSON.stringify(again.units));
+      }
       eq('the carton code bills the box', (await link('/barcode?code=18909081007801')).body.item.matchedUnit, 'box');
       eq('the code finds it in billing search too', (await names('8909081007804')).includes(bingo.id), true);
       eq('the start of a code finds nothing', (await names('8909081')).includes(bingo.id), false);
