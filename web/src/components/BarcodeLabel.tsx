@@ -5,7 +5,25 @@ import { inApp, tellApp, LABELS_PRINTED_EVENT } from '../lib/inApp';
 import { useBi } from './ui';
 
 /** What goes on one label: the code, the item's names and the unit's price. */
-export type LabelInfo = { code: string; nameEn: string; nameKn: string; price: number | null; unit: string };
+export type LabelInfo = {
+  code: string; nameEn: string; nameKn: string; price: number | null; unit: string;
+  /** The unit's highest rate, when it has one: what the label prints (2026-12-14). */
+  max?: number | null;
+};
+
+/** The sticker's height in mm, kept on this device: 25 is the shop's 2 x 1 inch label. */
+const LABEL_MM_KEY = 'stock.labelMm';
+function savedLabelMm(): string {
+  try {
+    return localStorage.getItem(LABEL_MM_KEY) || '25';
+  } catch {
+    return '25';
+  }
+}
+const labelMmOf = (raw: string) => {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 12 && n <= 100 ? n : 25;
+};
 
 /** The bars as SVG: one rect per run of black modules, a quiet zone either side, digits under. */
 export function BarcodeSvg({ code, height = 48 }: { code: string; height?: number }) {
@@ -30,8 +48,10 @@ export function BarcodeSvg({ code, height = 48 }: { code: string; height?: numbe
   );
 }
 
-function priceLine(info: LabelInfo): string {
-  return info.price != null && info.price > 0 ? '₹' + info.price + (info.unit ? ' / ' + info.unit : '') : '';
+/** The label's price line: the max price (the unit's highest rate), or its price when it has none. */
+export function priceLine(info: LabelInfo): string {
+  const max = info.max != null && info.max > 0 ? info.max : info.price;
+  return max != null && max > 0 ? 'Max price ₹' + max + (info.unit ? ' / ' + info.unit : '') : '';
 }
 
 /**
@@ -47,7 +67,18 @@ export function BarcodeLabelDialog({ info, onClose }: { info: LabelInfo; onClose
   const [sheet, setSheet] = useState(false);
   const n = Math.max(1, Math.min(200, Math.floor(Number(copies)) || 1));
   const price = priceLine(info);
+  // The name in English only (2026-12-14); an item with no English name shows its Kannada one here,
+  // and its code on the printed sticker.
   const name = info.nameEn || info.nameKn;
+  const [mm, setMmState] = useState(savedLabelMm);
+  const setMm = (v: string) => {
+    setMmState(v);
+    try {
+      localStorage.setItem(LABEL_MM_KEY, v);
+    } catch {
+      /* this visit only */
+    }
+  };
 
   // The sheet is drawn, printed, then put away.
   useEffect(() => {
@@ -73,6 +104,8 @@ export function BarcodeLabelDialog({ info, onClose }: { info: LabelInfo; onClose
     tellApp({
       type: 'print-labels',
       copies: n,
+      // The sticker's height: the app draws the whole label that tall (billing build 107).
+      heightMm: labelMmOf(mm),
       labels: [{ code: info.code, modules: ean13Modules(info.code), title: info.nameEn || info.code, price: price.replace('₹', 'Rs ') }],
     });
     window.setTimeout(() => {
@@ -86,7 +119,6 @@ export function BarcodeLabelDialog({ info, onClose }: { info: LabelInfo; onClose
   const label = (
     <div className="barcode-label">
       <b className="bl-name">{name}</b>
-      {info.nameEn && info.nameKn ? <span className="bl-other">{info.nameKn}</span> : null}
       {price ? <span className="bl-price">{price}</span> : null}
       <BarcodeSvg code={info.code} />
     </div>
@@ -102,6 +134,12 @@ export function BarcodeLabelDialog({ info, onClose }: { info: LabelInfo; onClose
           <span>{bi('How many labels', 'ಎಷ್ಟು ಲೇಬಲ್')}</span>
           <input inputMode="numeric" value={copies} onChange={(e) => setCopies(e.target.value.replace(/\D/g, '').slice(0, 3))} />
         </label>
+        {inApp() && (
+          <label className="field">
+            <span>{bi('Label height in mm (25 = 1 inch)', 'ಲೇಬಲ್ ಎತ್ತರ ಮಿಮೀ (25 = 1 ಇಂಚು)')}</span>
+            <input inputMode="decimal" value={mm} onChange={(e) => setMm(e.target.value.replace(/[^\d.]/g, '').slice(0, 5))} data-testid="label-mm" />
+          </label>
+        )}
         {status && <p className={status.ok ? 'ok' : 'error'}>{status.text}</p>}
         <div className="bar">
           {inApp() ? (

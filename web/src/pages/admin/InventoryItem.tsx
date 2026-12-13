@@ -549,7 +549,7 @@ function ItemDetails({
                 tour={i === 0 ? 'item-barcode' : undefined}
                 onChange={(barcodes) => setUnit(i, { barcodes })}
                 taken={form.units.flatMap((x) => x.barcodes ?? [])}
-                labelFor={(code) => ({ code, nameEn: form.nameEn.trim(), nameKn: form.nameKn.trim(), price: Number(u.price) > 0 ? Number(u.price) : null, unit: u.label || u.code })}
+                labelFor={(code) => ({ code, nameEn: form.nameEn.trim(), nameKn: form.nameKn.trim(), price: Number(u.price) > 0 ? Number(u.price) : null, max: Number(u.max) > 0 ? Number(u.max) : null, unit: u.label || u.code })}
               />
               {i === 0 && !readOnly && (
                 <PackPricer

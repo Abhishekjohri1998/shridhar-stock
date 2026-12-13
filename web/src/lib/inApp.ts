@@ -23,7 +23,7 @@ export type AppAsk =
   | { type: 'sign-out' }
   | { type: 'open-settings' }
   /** Barcode labels on the shop's receipt printer; the app answers with LABELS_PRINTED_EVENT. */
-  | { type: 'print-labels'; labels: { code: string; modules: string; title: string; price: string }[]; copies: number };
+  | { type: 'print-labels'; labels: { code: string; modules: string; title: string; price: string }[]; copies: number; heightMm?: number };
 
 /** The app's answer to print-labels: `detail` is { ok, error? }. An app before build 95 never answers. */
 export const LABELS_PRINTED_EVENT = 'labels-printed';

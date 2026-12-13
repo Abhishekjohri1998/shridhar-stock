@@ -74,6 +74,9 @@ waits for the client's explicit yes. That covers:
     typed (`categoryMatches`), after the name matches. Each item now carries `category`.
   - **Last changes** names who it was sold to, using the bill's customer (`billNoOfRef` on the
     move's ref).
+- **2026-12-14, barcode labels:** the sticker shows the English name, "Max price" (the unit's `max`,
+  else its price) and the bars; the dialog has a label height in mm (default 25, the shop's
+  2 x 1 inch roll), sent to the app as `heightMm` (billing build 107 draws the label that tall).
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.
