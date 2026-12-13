@@ -49,6 +49,21 @@ export interface SupplierContact {
   phone?: string;
 }
 
+/** What one unit costs when `total` buys `qty` of them, to four places so qty x cost gives the total back. */
+export function costFromTotal(total: string, qty: string): string | null {
+  const t = Number(total);
+  const q = Number(qty);
+  if (total.trim() === '' || !Number.isFinite(t) || t < 0 || !Number.isFinite(q) || q <= 0) return null;
+  return String(Math.round((t / q) * 10000) / 10000);
+}
+
+/** The line's total as it shows when nobody typed one: quantity x cost, or blank. */
+export function lineTotal(l: { qty: string; cost: string; total?: string }): string {
+  if (l.total != null) return l.total;
+  const v = (Number(l.qty) || 0) * (Number(l.cost) || 0);
+  return v > 0 ? String(Math.round(v * 100) / 100) : '';
+}
+
 /**
  * A delivery charge shared across lines: by value when every line has one, else by quantity.
  * Paise are rounded, and whatever rounding leaves goes to the last line, so the shares add up to

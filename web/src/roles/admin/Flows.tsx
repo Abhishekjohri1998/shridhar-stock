@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   formatRupees,
@@ -21,6 +21,7 @@ import { Empty, InkView, Loading, Money, Status, useBi, when, Table } from '../.
 import { PinPicker } from '../../components/PinPicker';
 import { BackupCard } from './Backup';
 import { inApp, tellApp } from '../../lib/inApp';
+import { DigitiseOne } from './Confirm';
 
 // ---------------------------------------------------------------- bills from billing
 
@@ -29,7 +30,12 @@ export function BillsPage() {
   const { lang, me } = useSession();
   const { items } = useCatalog();
   const live = useLive('bills');
-  const { value, error } = useLoad(() => http.get<(BillMirror & { rounded: number; roundOff: number })[]>('/admin/bills?limit=100'), [live]);
+  // Bumped once a line is digitised here, so its state comes back from the server.
+  const [ver, setVer] = useState(0);
+  const { value, error } = useLoad(() => http.get<(BillMirror & { rounded: number; roundOff: number })[]>('/admin/bills?limit=100'), [live, ver]);
+  /** The line being digitised in place ("351:3"), and what the last one did. */
+  const [digitising, setDigitising] = useState<string | null>(null);
+  const [done, setDone] = useState('');
   // The list comes without handwriting, so it shows at once; the written lines follow.
   const [inks, setInks] = useState<Record<string, Record<string, { ink: Ink; moreInk?: Ink[] }>>>({});
   useEffect(() => {
@@ -50,6 +56,7 @@ export function BillsPage() {
     <>
       <h1 className="title">{bi('Bills from billing', 'ಬಿಲ್ಲಿಂಗ್‌ನಿಂದ ಬಂದ ಬಿಲ್‌ಗಳು')}</h1>
       <p className="muted" data-tour="bills-intro">{bi('Read from the billing app. Each line shows how it moved stock.', 'ಬಿಲ್ಲಿಂಗ್ ಆ್ಯಪ್‌ನಿಂದ ಓದಲಾಗಿದೆ. ಪ್ರತಿ ಸಾಲು ಸ್ಟಾಕ್ ಹೇಗೆ ಬದಲಾಯಿತು ಎಂದು ತೋರಿಸುತ್ತದೆ.')}</p>
+      {done && <div className="msg ok">{done}</div>}
       {value.length === 0 && (
         <Empty tour="bills-card">
           {bi('No bills yet. Bills made in the billing app show here by themselves.', 'ಇನ್ನೂ ಬಿಲ್‌ಗಳಿಲ್ಲ. ಬಿಲ್ಲಿಂಗ್ ಆ್ಯಪ್‌ನಲ್ಲಿ ಮಾಡಿದ ಬಿಲ್‌ಗಳು ಇಲ್ಲಿ ತಾನಾಗಿ ಬರುತ್ತವೆ.')}
@@ -76,7 +83,8 @@ export function BillsPage() {
           <Table className="list plain">
             <tbody>
               {b.lines.map((l) => (
-                <tr key={l.i}>
+                <Fragment key={l.i}>
+                <tr>
                   <td className="col-tick muted">
                     {l.i + 1}
                   </td>
@@ -108,10 +116,45 @@ export function BillsPage() {
                   </td>
                   <td className="num">{formatRupees(l.amount)}</td>
                   <td className="col-mid" data-tour="bills-state">
-                    <Status s={l.state} label={statusWord(l.state, lang, true)} />
+                    {/* To digitise: a tap opens that line's digitise box right here (2026-12-13). */}
+                    {l.state === 'to-confirm' && !b.cancelled ? (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        aria-expanded={digitising === b.no + ':' + l.i}
+                        onClick={() => setDigitising(digitising === b.no + ':' + l.i ? null : b.no + ':' + l.i)}
+                        data-testid="digitise-here"
+                      >
+                        <Status s={l.state} label={statusWord(l.state, lang, true)} /> ›
+                      </button>
+                    ) : (
+                      <Status s={l.state} label={statusWord(l.state, lang, true)} />
+                    )}
                     {l.reading && l.state === 'read-auto' && <span className="muted"> {Math.round(l.reading.confidence * 100)}%</span>}
                   </td>
                 </tr>
+                {digitising === b.no + ':' + l.i && (
+                  <tr>
+                    <td colSpan={4}>
+                      <DigitiseOne
+                        billNo={b.no}
+                        line={{
+                          ...l,
+                          ...(l.ink ?? inks[b.no]?.[l.i]?.ink ? { ink: l.ink ?? inks[b.no]?.[l.i]?.ink } : {}),
+                          ...(l.moreInk ?? inks[b.no]?.[l.i]?.moreInk ? { moreInk: l.moreInk ?? inks[b.no]?.[l.i]?.moreInk } : {}),
+                          hasInk: !!l.inked,
+                        }}
+                        items={items}
+                        onDone={(msg) => {
+                          setDone(msg);
+                          setDigitising(null);
+                          setVer((n) => n + 1);
+                        }}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </Table>

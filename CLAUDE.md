@@ -61,6 +61,19 @@ waits for the client's explicit yes. That covers:
 - **Barcodes:** `ItemUnit.barcodes` (`core/src/barcode.ts`; checked in `checkItem`, one active item per code, 409 otherwise), a Barcode box per unit in the item editor (Enter adds, so a scanner works), a `barcodes` column in the items file. Billing's counter scanner asks `GET /billing-link/barcode?code=` (item with `matchedUnit`, or 404 `{unknown}`); unknown codes wait in `meta.unknownScans` and show on Inventory as "Scanned, not linked" (`web/src/components/UnknownScans.tsx`, `/admin/unknown-scans`).
 - **Unit order:** `Item.unitOrder`, read only through `orderedUnits` (selling unit first, then the shop's order, then biggest first); `units[0]` is still the base. A range never changes the price of one (`applyPacks`, `slabsFromPacks(packs, basePrice)`). Quick edit rows keep their own state (typing must not redraw the list) and suggest prices (`quickSuggestions`); long lists are drawn a screenful at a time (`web/src/components/More.tsx`).
 - **What sells first (build 100):** billing's search (`/billing-link/items`) puts the best name match first, then the item with the most bill lines in 90 days, and each item's units sold most first, the top one as `sellUnit` (`server/src/salesRank.ts`, recounted behind after new bills; `unitsBySales`, `matchTier`). Categories are renamed with `POST /admin/categories/rename` (Inventory, sorted by category). A pen never opens the long-press calculator.
+- **2026-12-13:**
+  - **Purchase order lines** have a Total box. It works both ways: `costFromTotal` and `lineTotal`
+    in `core/src/purchasing.ts`. A pack line also shows its base units (= 288 Piece).
+  - **Saved orders** show each line's total.
+  - **To digitise:** on a bill (Bills), it opens that line's digitise box in place (`DigitiseOne`
+    in `Confirm.tsx`).
+  - **"Save, fill in the rest later"** on an item: only the name is needed (`formToLaterInput`).
+    - The item is marked `Item.needsDetails`, and the next ordinary Save clears it.
+    - Inventory -> "To fill in" (`?need=1`) finds these items, and they open on Details.
+  - **Group search for billing:** `/billing-link/items` lists every item of a group whose name was
+    typed (`categoryMatches`), after the name matches. Each item now carries `category`.
+  - **Last changes** names who it was sold to, using the bill's customer (`billNoOfRef` on the
+    move's ref).
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.

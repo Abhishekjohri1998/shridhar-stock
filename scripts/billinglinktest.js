@@ -157,6 +157,23 @@ async function main() {
     const hgName = (await link('/items?q=hide')).body.items.find((i) => i.id === hg.id);
     check('its own name has no matched unit', hgName && !('matchedUnit' in hgName), JSON.stringify(hgName));
 
+    // ---- a group's name lists the group (2026-12-13)
+    const biscuit = (nameEn, nameKn) => ({ nameEn, nameKn, category: 'Biscuits', units: [{ code: 'pc', label: 'pc', labelKn: '', perBase: 1, price: 10 }], aliases: [], racks: {}, reorderAt: {} });
+    const marie = (await call('/items', biscuit('Marie Gold', 'ಮೇರಿ'))).body;
+    const goodDay = (await call('/items', biscuit('Good Day', 'ಗುಡ್ ಡೇ'))).body;
+    const group = await names('biscuits');
+    check('a group\'s name lists every item in it', group.includes(marie.id) && group.includes(goodDay.id), JSON.stringify(group));
+    check('three letters of it do too', (await names('bis')).includes(goodDay.id));
+    const gm = (await link('/items?q=biscuits')).body.items.find((i) => i.id === marie.id);
+    eq('each with its group', gm && gm.category, 'Biscuits');
+    eq('the limit still holds', (await link('/items?q=biscuits&limit=1')).body.items.length, 1);
+
+    // ---- saved to fill in later (2026-12-13)
+    const laterItem = await fetch(on.base + '/api/items', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ nameEn: 'Later soap', nameKn: '', units: [{ code: 'pc', label: 'pc', labelKn: '', perBase: 1, price: 0 }], aliases: [], racks: {}, needsDetails: true }) }).then((r) => r.json());
+    eq('an item saved to fill in later is marked', laterItem.needsDetails, true);
+    const filled = await (await put(laterItem.id, { nameEn: 'Later soap', nameKn: '', units: [{ code: 'pc', label: 'pc', labelKn: '', perBase: 1, price: 25 }], aliases: [], racks: {} })).json();
+    check('an ordinary save clears the mark', filled.units[0].price === 25 && !filled.needsDetails, JSON.stringify(filled));
+
     // ---- barcodes: a scan at the counter
     {
       const bingo = (await call('/items', { nameEn: 'Bingo Mad Angles', nameKn: 'ಬಿಂಗೋ', units: [{ code: 'pkt', label: 'Packet', labelKn: 'ಪ್ಯಾಕೆಟ್', perBase: 1, price: 5, barcodes: ['8909081 007804'] }, { code: 'box', label: 'Box', labelKn: 'ಬಾಕ್ಸ್', perBase: 30, price: 140, barcodes: ['18909081007801'] }], aliases: [], racks: {}, reorderAt: {} })).body;

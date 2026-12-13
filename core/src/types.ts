@@ -146,6 +146,11 @@ export interface Item {
    * `reorderAt` here instead (`lowAtPlaceOf`), without anything rewritten.
    */
   lowAtPlace?: Record<string, LowAt>;
+  /**
+   * Saved with only what was known (2026-12-13, "Save, fill in the rest later"): a name, and
+   * whatever else was typed. Inventory's "To fill in" finds these; the next ordinary Save clears it.
+   */
+  needsDetails?: boolean;
   active: boolean;
   updatedAt: string;
 }

@@ -179,6 +179,7 @@ export function checkItem(input: ItemInput): Checked<ItemInput> {
       ...(lowAt ? { lowAt } : {}),
       ...(Object.keys(lowAtPlace).length ? { lowAtPlace } : {}),
       ...(input.active != null ? { active: !!input.active } : {}),
+      ...(input.needsDetails === true ? { needsDetails: true } : {}),
     },
   };
 }
@@ -249,6 +250,23 @@ export function matchTier(item: { nameEn: string; nameKn: string; aliases?: Alia
   if (names.some((n) => n.startsWith(plain))) return 1;
   if (names.some((n) => n.includes(' ' + plain))) return 2;
   return 3;
+}
+
+/**
+ * Whether a search names an item's group (2026-12-13): the whole group name, or three letters or
+ * more at its start -- "bis" or "biscuits" for Biscuits. Billing then lists every item in it.
+ */
+export function categoryMatches(category: string | undefined, query: string): boolean {
+  const c = plainSearchText(category ?? '');
+  const q = plainSearchText(query);
+  if (!c || !q) return false;
+  return c === q || (q.length >= 3 && c.startsWith(q));
+}
+
+/** The bill number in a stock move's ref ("bill 351 line 4"), or null for any other move. */
+export function billNoOfRef(ref: string | undefined): number | null {
+  const m = /^bill (\d+)\b/.exec(String(ref ?? ''));
+  return m ? Number(m[1]) : null;
 }
 
 /**

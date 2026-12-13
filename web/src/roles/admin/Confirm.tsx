@@ -383,6 +383,16 @@ function why(line: ListLine, item: Item | undefined, bi: (en: string, kn: string
   return bi('Needs a look', 'ಒಮ್ಮೆ ನೋಡಿ');
 }
 
+/**
+ * One line digitised where it was found (2026-12-13): Bills -> a line's "To digitise" opens this
+ * under it, the same box the Digitise tab shows, its answer kept here.
+ */
+export function DigitiseOne({ billNo, line, items, onDone }: { billNo: number; line: ListLine; items: Map<string, Item>; onDone: (msg: string) => void }) {
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const a = answer ?? firstAnswer(line, items);
+  return <ConfirmLine billNo={billNo} line={line} items={items} answer={a} blank={!ready(a, items)} onAnswer={setAnswer} onDone={onDone} />;
+}
+
 function ConfirmLine({
   billNo,
   line,

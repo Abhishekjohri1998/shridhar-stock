@@ -147,6 +147,46 @@ export function formToInput(f: ItemForm, active?: boolean): ItemInput {
   };
 }
 
+/**
+ * "Save, fill in the rest later" (2026-12-13): the item as far as it is known, the gaps filled so
+ * it saves, and marked to come back to. A first unit with no name is pc; a price left blank is 0;
+ * another unit with no name or pack size is left off; half-typed price slabs and levels are dropped.
+ * Only the name is needed.
+ */
+export function formToLaterInput(f: ItemForm, active?: boolean): ItemInput {
+  const input = formToInput({ ...f, lowQty: Number.isFinite(Number(f.lowQty)) ? f.lowQty : '' }, active);
+  const fine = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  const units = input.units
+    .filter((u, i) => i === 0 || (String(u.code ?? '').trim() !== '' && Number.isInteger(u.perBase) && u.perBase >= 1))
+    .map((u, i) => {
+      const named = String(u.code ?? '').trim() !== '';
+      const slabs = (u.slabs ?? []).filter((s) => fine(s.minQty) && s.minQty > 0 && fine(s.rate));
+      const { slabs: _s, min, max, cost, ...rest } = u;
+      return {
+        ...rest,
+        ...(i === 0 && !named ? { code: 'pc', label: String(u.label ?? '').trim() || 'Piece', labelKn: String(u.labelKn ?? '').trim() || 'ಪೀಸ್' } : {}),
+        price: fine(u.price) ? u.price : 0,
+        ...(slabs.length ? { slabs } : {}),
+        ...(fine(min) ? { min } : {}),
+        ...(fine(max) ? { max } : {}),
+        ...(fine(cost) ? { cost } : {}),
+      };
+    });
+  const codes = new Set(units.map((u) => u.code));
+  const lowAtPlace = Object.fromEntries(
+    Object.entries(input.lowAtPlace ?? {}).filter(([, l]) => Number.isFinite(l.qty) && l.qty >= 0 && codes.has(l.unit)),
+  );
+  return {
+    ...input,
+    units,
+    ...(input.lowAt && !(Number.isFinite(input.lowAt.qty) && codes.has(input.lowAt.unit)) ? { lowAt: undefined } : {}),
+    ...(input.lowAtPlace ? { lowAtPlace } : {}),
+    ...(input.defaultUnit && !codes.has(input.defaultUnit) ? { defaultUnit: undefined } : {}),
+    ...(input.sellUnit && !codes.has(input.sellUnit) ? { sellUnit: undefined } : {}),
+    needsDetails: true,
+  };
+}
+
 const liveSlabs = (u: UnitForm) => u.slabs.filter((x) => x.minQty.trim() !== '' || x.rate.trim() !== '');
 
 /** One "other name" in the item form: the words, and a unit code or '' for any unit. */

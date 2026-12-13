@@ -74,6 +74,8 @@ const itemSchema = new Schema(
     },
     defaultUnit: { type: String, required: false },
     sellUnit: { type: String, required: false },
+    // Saved to be filled in later (2026-12-13).
+    needsDetails: { type: Boolean, required: false },
     unitOrder: { type: [String], required: false, default: undefined },
     suppliers: { type: [String], required: false, default: undefined },
     aliases: { type: [aliasSchema], required: false, default: [] },

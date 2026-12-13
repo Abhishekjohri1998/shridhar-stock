@@ -277,6 +277,13 @@ async function main() {
     eq('both bills are read', first.body.bills, 2);
     eq('three typed lines matched and posted (sugar, ಸಕ್ಕರೆ, parle pack)', first.body.posted, 3);
     eq('sugar down by 2 kg + 1 kg', await qty(sugar.id), 97);
+    // Who it was sold to (2026-12-13): each sale names its bill and the bill's customer.
+    const sugarMoves = (await call('/items/' + sugar.id + '/moves')).body;
+    const toRamesh = sugarMoves.find((m) => m.bill && m.bill.no === 1);
+    check('a sale names who it was sold to', toRamesh && toRamesh.bill.customer === 'Ramesh', JSON.stringify(sugarMoves));
+    const walkIn = sugarMoves.find((m) => m.bill && m.bill.no === 2);
+    check('a walk-in bill names nobody', walkIn && walkIn.bill.customer === null, JSON.stringify(sugarMoves));
+    check('a count is not a sale', sugarMoves.filter((m) => !m.bill).every((m) => m.kind !== 'sale'), JSON.stringify(sugarMoves));
     eq('"parle pack" ×2 is 48 pieces, by its other name', await qty(parle.id), 432);
 
     const bills = (await call('/admin/bills')).body;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CHECK_CONDITIONS, describeQty, formatRate, landedUnitCost, pickName, poBill, poProgress, poStage, receivedQty, splitCharge, type Carrier, type CarrierTrip, type CheckCondition, type DeliveryMode, type Item, type SupplierContact, type ItemSupplierRow, type Location, type PurchaseOrder, type Refill, type Supplier } from '@stock/core';
+import { CHECK_CONDITIONS, costFromTotal, lineTotal, describeQty, formatRate, landedUnitCost, pickName, poBill, poProgress, poStage, receivedQty, splitCharge, type Carrier, type CarrierTrip, type CheckCondition, type DeliveryMode, type Item, type SupplierContact, type ItemSupplierRow, type Location, type PurchaseOrder, type Refill, type Supplier } from '@stock/core';
 import { api, http } from '../../lib/api';
 import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
@@ -24,7 +24,13 @@ interface Line {
   itemId: string;
   unit: string;
   qty: string;
+  /** Cost per unit. */
   cost: string;
+  /**
+   * The line's total as typed (2026-12-13): the cost per unit then follows from it, 46080 for 2 Box
+   * is 23040 a Box. Shown as typed until the quantity, unit or cost is changed; not saved.
+   */
+  total?: string;
 }
 
 /**
@@ -396,6 +402,7 @@ function OrderCard({
             <th>{bi('Item', 'ಸಾಮಾನು')}</th>
             <th className="num">{bi('Ordered', 'ಆರ್ಡರ್')}</th>
             <th className="num">{bi('Cost', 'ಬೆಲೆ')}</th>
+            <th className="num">{bi('Total', 'ಒಟ್ಟು')}</th>
             {(receiving || (p.received ?? []).length > 0) && <th>{bi('Arrived', 'ಬಂದದ್ದು')}</th>}
           </tr>
         </thead>
@@ -409,6 +416,7 @@ function OrderCard({
                   {l.qty} {unitWord(l.itemId, l.unit)}
                 </td>
                 <td className="num">{l.cost ? formatRate(l.cost) : '—'}</td>
+                <td className="num">{l.cost ? <Money v={l.qty * l.cost} /> : '—'}</td>
                 {receiving && (
                   <td>
                     <label className="check-inline">
@@ -942,22 +950,50 @@ function NewOrder({
           <div key={l.itemId}>
           <div className="bar mt-6">
             <span className="grow name">{briefName(it, l.itemId, lang)}</span>
-            <input inputMode="decimal" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} className="in-qty" aria-label={bi('Quantity', 'ಪ್ರಮಾಣ')} />
+            <input inputMode="decimal" value={l.qty} onChange={(e) => set(i, { qty: e.target.value, total: undefined })} className="in-qty" aria-label={bi('Quantity', 'ಪ್ರಮಾಣ')} />
             <Select
               value={l.unit}
               onChange={(unit) => {
                 const u = it?.units.find((x) => x.code === unit);
-                set(i, { unit, cost: u?.cost != null ? String(u.cost) : l.cost });
+                set(i, { unit, cost: u?.cost != null ? String(u.cost) : l.cost, total: undefined });
               }}
               className="w-auto"
               aria-label={bi('Unit', 'ಘಟಕ')}
               options={(it?.units ?? []).map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.label }))}
             />
-            ₹<input inputMode="decimal" value={l.cost} placeholder={bi('cost', 'ಬೆಲೆ')} onChange={(e) => set(i, { cost: e.target.value })} className="in-price" aria-label={bi('Cost, if known', 'ಬೆಲೆ, ಗೊತ್ತಿದ್ದರೆ')} />
+            ₹<input inputMode="decimal" value={l.cost} placeholder={bi('cost', 'ಬೆಲೆ')} onChange={(e) => set(i, { cost: e.target.value, total: undefined })} className="in-price" aria-label={bi('Cost, if known', 'ಬೆಲೆ, ಗೊತ್ತಿದ್ದರೆ')} title={bi('Cost of one', 'ಒಂದರ ಬೆಲೆ')} />
+            {/* The line's total, both ways: 23040 x 2 = 46080, and 46080 for 2 is 23040 each. */}
+            =₹<input
+              inputMode="decimal"
+              value={lineTotal(l)}
+              placeholder={bi('total', 'ಒಟ್ಟು')}
+              onChange={(e) => {
+                const total = e.target.value;
+                const cost = costFromTotal(total, l.qty);
+                set(i, { total, ...(cost != null ? { cost } : {}) });
+              }}
+              className="in-price"
+              aria-label={bi('Total cost of this item', 'ಈ ಸಾಮಾನಿನ ಒಟ್ಟು ಬೆಲೆ')}
+              data-testid="order-line-total"
+            />
             <button className="btn ghost small" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label={bi('Remove', 'ತೆಗೆಯಿರಿ')}>
               ✕
             </button>
           </div>
+          {(() => {
+            // How many base units this is, when the unit is a pack: 2 Box = 288 Pc.
+            const u = it?.units.find((x) => x.code === l.unit);
+            const base = it?.units.find((x) => x.perBase === 1) ?? it?.units[0];
+            const q = Number(l.qty) || 0;
+            if (!u || !base || u.perBase <= 1 || q <= 0) return null;
+            const n = Math.round(q * u.perBase * 1000) / 1000;
+            return (
+              <div className="muted small" data-testid="order-line-base">
+                = {n} {(lang === 'kn' && base.labelKn) || base.label}
+                {Number(l.cost) > 0 && ' · ' + formatRate(Math.round((Number(l.cost) / u.perBase) * 100) / 100) + ' ' + bi('each', 'ಒಂದಕ್ಕೆ')}
+              </div>
+            );
+          })()}
           {others.length > 0 && (
             <div className="chips mt-6" data-tour="purchases-item-suppliers">
               <span className="muted">{bi('Supplied by', 'ಕೊಡುವವರು')}:</span>

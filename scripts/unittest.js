@@ -1307,6 +1307,39 @@ async function ledger() {
   check('F series without a catalogue: no profit', C.salesSeries(pb, 'day', undefined, now)[29].profit === 0);
 }
 
+// ---------------------------------------------------------------- 2026-12-13: order totals, fill in later, groups, sold to
+{
+  check('order line: 46080 for 2 is 23040 each', C.costFromTotal('46080', '2') === '23040');
+  check('order line: no quantity, no cost from the total', C.costFromTotal('100', '') === null && C.costFromTotal('', '2') === null && C.costFromTotal('100', '0') === null);
+  check('order line: thirds keep four places', C.costFromTotal('1000', '3') === '333.3333');
+  check('order line: the total is quantity x cost', C.lineTotal({ qty: '2', cost: '23040' }) === '46080');
+  check('order line: a typed total shows as typed', C.lineTotal({ qty: '3', cost: '333.3333', total: '1000' }) === '1000');
+  check('order line: blank when there is nothing to multiply', C.lineTotal({ qty: '', cost: '5' }) === '');
+
+  const f = { ...C.blankItemForm(), nameEn: 'Mystery soap' };
+  const later = C.checkItem(C.formToLaterInput(f));
+  check('fill in later: a name alone saves', later.ok, JSON.stringify(later));
+  check('fill in later: as pc at 0, marked to come back to', later.ok && later.value.units[0].code === 'pc' && later.value.units[0].price === 0 && later.value.needsDetails === true, JSON.stringify(later.value));
+  check('fill in later: an ordinary save still refuses it', !C.checkItem(C.formToInput(f)).ok);
+  const f2 = {
+    ...C.blankItemForm(),
+    nameEn: 'Baba',
+    units: [{ ...C.blankUnit(true), code: 'pc', price: '' }, { ...C.blankUnit(false), code: 'box', perBase: '144', price: '' }, { ...C.blankUnit(false), code: '', perBase: '' }],
+  };
+  const later2 = C.checkItem(C.formToLaterInput(f2));
+  check('fill in later: what was typed is kept, a half unit left off', later2.ok && later2.value.units.map((u) => u.code + u.perBase).join() === 'pc1,box144', JSON.stringify(later2));
+  const whole = C.checkItem(C.formToInput({ ...f, units: [{ ...C.blankUnit(true), code: 'pc', price: '10' }] }));
+  check('fill in later: an ordinary save carries no mark', whole.ok && !('needsDetails' in whole.value), JSON.stringify(whole));
+  check('fill in later: still needs a name', !C.checkItem(C.formToLaterInput(C.blankItemForm())).ok);
+
+  check('groups: by the whole name', C.categoryMatches('Biscuits', 'biscuits'));
+  check('groups: or three letters at its start', C.categoryMatches('Biscuits', 'Bis') && !C.categoryMatches('Biscuits', 'bi'));
+  check('groups: not from the middle', !C.categoryMatches('Biscuits', 'cuit'));
+  check('groups: no group, no match', !C.categoryMatches(undefined, 'bis'));
+
+  check('sold to: the bill in a sale\'s ref', C.billNoOfRef('bill 351 line 4') === 351 && C.billNoOfRef('order 12') === null && C.billNoOfRef(undefined) === null);
+}
+
 ledger()
   .catch((err) => {
     failed++;

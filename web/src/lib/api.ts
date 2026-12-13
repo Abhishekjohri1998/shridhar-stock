@@ -172,7 +172,8 @@ export const api = {
   itemSuppliers: () => request<Record<string, ItemSupplierRow[]>>('/item-suppliers'),
 
   stock: () => request<StockLevel[]>('/stock'),
-  moves: (itemId: string) => request<StockMove[]>('/items/' + itemId + '/moves?limit=30'),
+  /** An item's last changes; a sale's comes with its bill and who it was sold to (2026-12-13). */
+  moves: (itemId: string) => request<(StockMove & { bill?: { no: number; customer: string | null } })[]>('/items/' + itemId + '/moves?limit=30'),
   openStock: (itemId: string, locationId: string, qty: number) =>
     request<{ posted: number }>('/stock/open', send('POST', { itemId, locationId, qty })),
   /** `actual` sets the count; `add` (base units, above 0) puts that much in on top of the ledger's count. */

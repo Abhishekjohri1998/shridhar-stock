@@ -30,6 +30,7 @@ import {
   formatRate, formatRupees,
   qtyInUnit,
   formToInput,
+  formToLaterInput,
   formSellUnit,
   formUnitsInOrder,
   moveUnitOrder,
@@ -94,6 +95,11 @@ export function InventoryItemPage({ readOnly = false }: { readOnly?: boolean }) 
     return { locs: locs.filter((l) => l.active), item, stock: stock.filter((s) => s.itemId === id), cats, sups, about, racks };
   }, [id, live]);
   const headRef = useHeadHeight();
+  // An item saved to be filled in later opens where it is filled in (2026-12-13).
+  const needs = value?.item?.needsDetails === true;
+  useEffect(() => {
+    if (needs) setTab('details');
+  }, [id, needs]);
 
   if (error) return <div className="msg err">{error}</div>;
   if (!value) return <Loading />;
@@ -110,6 +116,14 @@ export function InventoryItemPage({ readOnly = false }: { readOnly?: boolean }) 
         {item.units.length > 1 && <span> ({describeQty(item, total, lang)})</span>}
         {lowWords(item, lang) && ' · ' + bi('running out below', 'ಮುಗಿಯುತ್ತಿದೆ, ಇದಕ್ಕಿಂತ ಕಡಿಮೆ:') + ' ' + lowWords(item, lang)}
         {!item.active && ' · ' + bi('not sold any more', 'ಈಗ ಮಾರುವುದಿಲ್ಲ')}
+        {item.needsDetails && (
+          <>
+            {' · '}
+            <button type="button" className="link-btn pill warn" onClick={() => setTab('details')}>
+              {bi('details to fill in', 'ವಿವರ ತುಂಬಬೇಕು')}
+            </button>
+          </>
+        )}
       </p>
       <div data-tour="item-tabs">
       <Tabs<Tab>
@@ -248,13 +262,16 @@ function ItemDetails({
       ...(patch.code != null && f.unitOrder?.length ? { unitOrder: f.unitOrder.map((c) => (c === f.units[i]?.code ? patch.code! : c)) } : {}),
     }));
 
-  const save = async (e: FormEvent | null, active?: boolean) => {
+  const save = async (e: FormEvent | null, active?: boolean, later = false) => {
     e?.preventDefault();
     setBusy(true);
     setError('');
     setSaved('');
     try {
-      const input = formToInput(withPendingAlias(form, pendingAlias), active);
+      // "Fill in the rest later": only the name is needed, and the item is marked to come back to.
+      const input = later
+        ? formToLaterInput(withPendingAlias(form, pendingAlias), active)
+        : formToInput(withPendingAlias(form, pendingAlias), active);
       if (autoKn && form.nameKn.trim() && form.nameKn.trim() !== autoKn) {
         const taught = learnedFrom(form.nameEn, form.nameKn, learned);
         if (Object.keys(taught).length) api.learnTranslit(taught).then(setLearned).catch(() => undefined);
@@ -302,6 +319,18 @@ function ItemDetails({
       <button className="btn primary" disabled={busy}>
         {t('common.save')}
       </button>
+      {(!item || item.needsDetails) && (
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || (!form.nameEn.trim() && !form.nameKn.trim())}
+          onClick={() => save(null, undefined, true)}
+          title={bi('Only the name is needed now; the item waits under Inventory -> To fill in.', 'ಈಗ ಹೆಸರು ಸಾಕು; ಸಾಮಾನು ಇನ್ವೆಂಟರಿ -> ತುಂಬಬೇಕಾದವು ಅಡಿ ಕಾಯುತ್ತದೆ.')}
+          data-testid="save-later"
+        >
+          {bi('Save, fill in the rest later', 'ಉಳಿಸಿ, ಉಳಿದದ್ದು ಆಮೇಲೆ')}
+        </button>
+      )}
       <button type="button" className="btn" onClick={() => nav('/admin/inventory' + (startCategory ? '?sort=category&cat=' + encodeURIComponent(startCategory) : ''))}>
         {item ? bi('Back to the list', 'ಪಟ್ಟಿಗೆ ಹಿಂದೆ') : t('common.cancel')}
       </button>
@@ -318,6 +347,11 @@ function ItemDetails({
       {actions}
       {error && <div className="msg err">{error}</div>}
       {saved && <div className="msg ok">{saved}</div>}
+      {item?.needsDetails && (
+        <div className="msg warn" data-testid="needs-details">
+          {bi('Details still to fill in: saved with only what was known. Fill in the units and prices, then Save.', 'ವಿವರಗಳು ಇನ್ನೂ ತುಂಬಬೇಕು: ಗೊತ್ತಿದ್ದಷ್ಟೇ ಉಳಿಸಲಾಗಿದೆ. ಘಟಕ ಮತ್ತು ಬೆಲೆ ತುಂಬಿ ಉಳಿಸಿ.')}
+        </div>
+      )}
       <fieldset className="plain-fieldset" disabled={readOnly}>
         {/* Save, Back and Stop selling are pinned at the top of the form (above), at every width. */}
         <div className="card">
@@ -843,6 +877,13 @@ function ItemStock({ item, locs, stock, readOnly, onChanged }: { item: Item; loc
           {new Date(m.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} · <b>{t(('stock.kind.' + m.kind) as MsgKey)}</b> ·{' '}
           {m.from ? placeName(m.from) + ' −' : placeName(m.to) + ' +'}
           {describeQty(item, m.qty, lang)}
+          {m.bill && (
+            <>
+              {' · '}
+              <span className="move-who">{m.bill.customer ?? bi('walk-in', 'ಗ್ರಾಹಕ')}</span>
+              {', ' + bi('bill #', 'ಬಿಲ್ #') + m.bill.no}
+            </>
+          )}
           {m.kind === 'adjust' && ' · ' + t(('stock.reason.' + m.ref) as MsgKey)}
           {m.note && ' · ' + m.note}
         </div>

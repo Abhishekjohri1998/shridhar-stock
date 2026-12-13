@@ -37,7 +37,7 @@ import {
   type ItemInput,
   type Location,
   type Role,
-  type Vehicle, PEOPLE_ROLES } from '@stock/core';
+  type Vehicle, PEOPLE_ROLES, billNoOfRef } from '@stock/core';
 import { anyone, publicPerson, requireRole } from '../auth';
 import { handler, HttpError } from '../http';
 import { hashPin } from '../pin';
@@ -550,7 +550,21 @@ adminRoutes.get(
   admin,
   handler(async (req, res) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 30));
-    res.json(await getRepo().listMoves({ itemId: String(req.params.id), limit }));
+    const repo = getRepo();
+    const moves = await repo.listMoves({ itemId: String(req.params.id), limit });
+    // Sold to whom (2026-12-13): a sale's ref names its bill, and the bill (as read from billing)
+    // names the customer. One read for all the bills on the page.
+    const nos = [...new Set(moves.map((m) => billNoOfRef(m.ref)).filter((n): n is number => n != null))];
+    const bills = nos.length
+      ? await repo.listDocs<{ id: string; no: number; customer?: { name?: string } | null }>('bills', { filter: { no: nos }, fields: ['no', 'customer'] })
+      : [];
+    const byNo = new Map(bills.map((b) => [b.no, b]));
+    res.json(moves.map((m) => {
+      const no = billNoOfRef(m.ref);
+      if (no == null) return m;
+      const b = byNo.get(no);
+      return { ...m, bill: { no, customer: b?.customer?.name?.trim() || null } };
+    }));
   }),
 );
 

@@ -32,8 +32,10 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
   const onlyLow = params.get('low') === '1';
   // Only the products the shop has put a barcode on (?bar=1).
   const onlyBar = params.get('bar') === '1';
+  // Only the items saved to be filled in later (?need=1, 2026-12-13).
+  const onlyNeed = params.get('need') === '1';
   /** One of the list's checkboxes, in the URL beside whatever else is there. */
-  const setFlag = (key: 'low' | 'bar', on: boolean) => {
+  const setFlag = (key: 'low' | 'bar' | 'need', on: boolean) => {
     const next = new URLSearchParams(params);
     if (on) next.set(key, '1');
     else next.delete(key);
@@ -143,7 +145,7 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
     setParams(next);
   };
   const hasBar = (i: Item) => itemBarcodes(i).length > 0;
-  const visible = items.filter((i) => (showAll || i.active) && (!onlyLow || (i.active && low(i))) && (!onlyBar || hasBar(i)));
+  const visible = items.filter((i) => (showAll || i.active) && (!onlyLow || (i.active && low(i))) && (!onlyBar || hasBar(i)) && (!onlyNeed || i.needsDetails === true));
   const catRows = (() => {
     const counts = new Map<string, number>();
     for (const i of visible) counts.set(catOf(i), (counts.get(catOf(i)) ?? 0) + 1);
@@ -177,13 +179,17 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
   const placeBefore = pd ? pd.before.filter((r) => keep(r.itemId)) : [];
   const nameCell = (i: Item) => (
     <td>
-      <div className="name">{pickName(i.nameEn, i.nameKn, lang)}</div>
+      <div className="name">
+        {pickName(i.nameEn, i.nameKn, lang)}
+        {i.needsDetails && <> <span className="pill warn">{bi('to fill in', 'ತುಂಬಬೇಕು')}</span></>}
+      </div>
       <div className="muted">{[lang === 'kn' ? i.nameEn : i.nameKn, place && i.racks[place.id]].filter(Boolean).join(' · ')}</div>
       {!i.active && <span className="pill">{t('items.inactive')}</span>}
     </td>
   );
   const lowCount = items.filter((i) => i.active && low(i)).length;
   const barCount = items.filter((i) => (showAll || i.active) && hasBar(i)).length;
+  const needCount = items.filter((i) => (showAll || i.active) && i.needsDetails === true).length;
   // Quick edit shows the items the list would show; the category and place lists stay as they are,
   // so a category or place can be opened first. In a place: what is there now, then what was.
   const quickOn = quick != null && !showCats && !showPlaces;
@@ -247,6 +253,12 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
           <input type="checkbox" checked={onlyBar} onChange={(e) => setFlag('bar', e.target.checked)} />
           {bi('With barcode', 'ಬಾರ್‌ಕೋಡ್ ಇರುವವು')} ({barCount})
         </label>
+        {(needCount > 0 || onlyNeed) && (
+          <label className="check" data-testid="inventory-need">
+            <input type="checkbox" checked={onlyNeed} onChange={(e) => setFlag('need', e.target.checked)} />
+            {bi('To fill in', 'ತುಂಬಬೇಕಾದವು')} ({needCount})
+          </label>
+        )}
         <label className="check">
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
           {t('items.showInactive')}
@@ -476,7 +488,10 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
                 return (
                   <tr key={i.id} className="link" onClick={() => nav(base + '/' + i.id)}>
                     <td>
-                      <div className="name">{pickName(i.nameEn, i.nameKn, lang)}</div>
+                      <div className="name">
+                        {pickName(i.nameEn, i.nameKn, lang)}
+                        {i.needsDetails && <> <span className="pill warn">{bi('to fill in', 'ತುಂಬಬೇಕು')}</span></>}
+                      </div>
                       <div className="muted">
                         {[lang === 'kn' ? i.nameEn : i.nameKn, orderedUnits(i).map((u) => u.code).join(' · '), shop && i.racks[shop.id]].filter(Boolean).join(' · ')}
                       </div>

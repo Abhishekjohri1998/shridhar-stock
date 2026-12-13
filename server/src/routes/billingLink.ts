@@ -21,6 +21,7 @@ import {
   unitRate1,
   matchTier,
   unitsBySales,
+  categoryMatches,
 } from '@stock/core';
 import { issueToken, publicPerson, renewablePerson } from '../auth';
 import { ERASE_MODES, makeBackup, validateBackup } from '../backup';
@@ -72,16 +73,24 @@ billingLinkRoutes.get(
     // shop sells every day above the soap it sold once.
     const rank = found.length ? await salesRank() : null;
     const sold = (i: Item) => rank?.lines.get(i.id) ?? 0;
-    const items = found
+    const byName = found
       .map((i) => ({ i, tier: matchTier(i, q), n: sold(i) }))
       .sort((a, b) => a.tier - b.tier || b.n - a.n)
-      .slice(0, limit)
       .map((x) => x.i);
+    // A group's name (2026-12-13): "biscuits" brings every biscuit, after the names that matched,
+    // what sells most first.
+    const named = new Set(byName.map((i) => i.id));
+    const all = q ? await getRepo().listItems() : [];
+    const inGroup = all.filter((i) => i.active && !named.has(i.id) && categoryMatches(i.category, q));
+    const groupRank = inGroup.length && !rank ? await salesRank() : rank;
+    const groupSold = (i: Item) => groupRank?.lines.get(i.id) ?? 0;
+    inGroup.sort((a, b) => groupSold(b) - groupSold(a) || (a.nameEn || a.nameKn).localeCompare(b.nameEn || b.nameKn));
+    const items = [...byName, ...inGroup].slice(0, limit);
     res.json({
       items: items.map((i) => {
         // Typed through an other name tied to a unit ("HG box" -> Box): billing picks that unit.
         const au = matchedAliasUnit(i, q);
-        return linkItem(i, au ? findUnit(i, au)?.code : undefined, rank);
+        return linkItem(i, au ? findUnit(i, au)?.code : undefined, groupRank);
       }),
     });
   }),
@@ -100,6 +109,8 @@ function linkItem(i: Item, matchedUnit?: string, rank?: SalesRank | null) {
     id: i.id,
     nameEn: i.nameEn,
     nameKn: i.nameKn,
+    // The item's group (2026-12-13), so billing can say why a group search listed it.
+    ...(i.category ? { category: i.category } : {}),
     sellUnit: (top ?? sellUnitOf(i)).code,
     units: units.map((u) => ({
       code: u.code,
