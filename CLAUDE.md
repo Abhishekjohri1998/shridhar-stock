@@ -87,6 +87,20 @@ waits for the client's explicit yes. That covers:
 - **2026-12-21, order cost in the selling unit:** a purchase order line says what it costs in the
   unit the item is SOLD in (`inSellUnit` in `core/src/purchasing.ts`: the item's `sellUnit`, else its
   default unit), not the stock unit: 2 Box of Baba = 160 Pkt · ₹250 per Pkt.
+  - The selling unit is billing's (chosen, else sold most, else default): `GET /admin/sell-units`
+    (`unitsForBilling` + `salesRank`), since a stored `sellUnit` is often absent.
+- **2026-12-21, more of the shop's list:**
+  - **Shared texts:** the order to a vendor says each priced line's cost and total
+    (`orderLineText` in `core/src/share.ts`); the carriers' list no longer says where goods go
+    (`ShareLine.to` is gone).
+  - **Prices after arrival:** an order's "Edit prices" (`data-edit-prices`) saves line costs at any
+    time with `POST /admin/purchases/:id/costs {costs, updateCost}` (`actions.ts`): `lines[].cost`
+    and `received[].cost` (landed redone), 400 below what was paid, 409 cancelled; `updateCost`
+    also sets the item's unit costs. `npm run purchasingtest` block "P:".
+  - **Speed (live Atlas is slow):** `listDocs` `fields` take dotted paths in the file store too
+    (`picked` in `store/types.ts`, as Mongo's projection). Confirm counts read only `lines.state`;
+    `/admin/list-facts` reads a few bill fields and is cached 10 min, refreshed behind
+    (`listFacts` in `purchasing.ts`); Inventory shows the list without waiting for the facts.
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.

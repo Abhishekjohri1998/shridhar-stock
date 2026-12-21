@@ -879,6 +879,56 @@ actionRoutes.post(
   }),
 );
 
+/**
+ * Prices typed after the goods came (2026-12-21, the shop's asking: some vendors say the price only
+ * on arrival). Each line's cost per unit, on the order and on everything already received of it, the
+ * landed cost worked out again with its delivery share. With `updateCost`, a line that has arrived
+ * gives its item the new cost, as receiving does. The bill follows (poBill), never below what is paid.
+ */
+actionRoutes.post(
+  '/admin/purchases/:id/costs',
+  admin,
+  handler(async (req, res) => {
+    const b = z.object({ costs: z.record(z.string(), z.number().min(0).max(1e9)), updateCost: z.boolean().default(false) }).parse(req.body);
+    const repo = getRepo();
+    const p = await loadPo(String(req.params.id));
+    if (p.status === 'cancelled') throw new HttpError(409, 'This order was cancelled');
+    const costOf = (itemId: string) => (b.costs[itemId] != null ? round2(b.costs[itemId]!) : undefined);
+    const next: PurchaseOrder = {
+      ...p,
+      lines: p.lines.map((l) => (costOf(l.itemId) != null ? { ...l, cost: costOf(l.itemId)! } : l)),
+      ...(p.received
+        ? {
+            received: p.received.map((r) => {
+              const cost = costOf(r.itemId);
+              if (cost == null) return r;
+              return { ...r, cost, ...(r.delivery ? { landed: landedUnitCost(cost, r.qty, r.delivery) } : {}) };
+            }),
+          }
+        : {}),
+    };
+    if (poBill(next).billTotal + 1e-9 < poBill(p).paid) throw new HttpError(400, 'More than that is already paid on this order');
+    let itemsChanged = false;
+    if (b.updateCost) {
+      for (const l of next.lines) {
+        if (costOf(l.itemId) == null || !(l.cost > 0)) continue;
+        const last = [...(next.received ?? [])].reverse().find((r) => r.itemId === l.itemId && r.qty > 0);
+        if (!last) continue;
+        const item = await repo.getItem(l.itemId);
+        if (!item) continue;
+        const units = unitCostsFrom(item.units, l.unit, last.landed ?? last.cost);
+        if (JSON.stringify(units) === JSON.stringify(item.units)) continue;
+        await repo.saveItem({ ...item, units, updatedAt: new Date().toISOString() });
+        itemsChanged = true;
+      }
+    }
+    await repo.putDoc('pos', next);
+    emit('pos', {}, p.id);
+    if (itemsChanged) emit('items');
+    res.json(withBill(next));
+  }),
+);
+
 /** The vendor's invoice total for an order; never less than already paid. Leave it out to work it out again. */
 actionRoutes.post(
   '/admin/purchases/:id/bill',

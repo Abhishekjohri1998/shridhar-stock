@@ -37,7 +37,8 @@ import {
   type ItemInput,
   type Location,
   type Role,
-  type Vehicle, PEOPLE_ROLES, billNoOfRef } from '@stock/core';
+  type Vehicle, PEOPLE_ROLES, billNoOfRef, unitsForBilling } from '@stock/core';
+import { salesRank } from '../salesRank';
 import { anyone, publicPerson, requireRole } from '../auth';
 import { handler, HttpError } from '../http';
 import { hashPin } from '../pin';
@@ -280,6 +281,20 @@ adminRoutes.get(
     if (q) items = items.filter((i) => itemMatches(i, q));
     items.sort((a, b) => (a.nameEn || a.nameKn).localeCompare(b.nameEn || b.nameKn));
     res.json(items);
+  }),
+);
+
+/**
+ * Each active item's selling unit as billing offers it first: the one the shop chose, else the one
+ * sold most in 90 days, else the default unit (unitsForBilling). The order form shows what an order
+ * line costs in it (2026-12-21): sugar bought by the Bag and sold by the Kg says "per Kg".
+ */
+adminRoutes.get(
+  '/sell-units',
+  admin,
+  handler(async (_req, res) => {
+    const [items, rank] = await Promise.all([getRepo().listItems(), salesRank()]);
+    res.json(Object.fromEntries(items.filter((i) => i.active).map((i) => [i.id, unitsForBilling(i, rank.units.get(i.id) ?? {}).sell.code])));
   }),
 );
 

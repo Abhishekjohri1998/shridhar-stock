@@ -1429,15 +1429,22 @@ async function ledger() {
   const t2 = C.orderShareText({ ...order, expectedOn: undefined, total: 0 }, en);
   check('order text: no expected date, no cost known: neither line', t2 === 'Order #12 · 21-12-2026\n\nSugar — 5 Bag\nParle-G — 10 Box', JSON.stringify(t2));
   check('order text in Kannada', C.orderShareText(order, kn).startsWith('ಆರ್ಡರ್ #12 · 21-12-2026\nನಿರೀಕ್ಷೆ: 24-12-2026') && C.orderShareText(order, kn).endsWith('ಒಟ್ಟು: ₹14350'));
-  const g = C.goodsShareText({ date: '2026-12-21', vehicleNo: 'KA 01 AB 1234', lines: [{ name: 'Sugar', qty: 5, unit: 'Bag', from: 'Sri Ram Traders', to: 'Shop' }, { name: 'Rice', qty: 2, unit: 'Bag', from: 'Mahesh Agencies' }, { name: 'Parle-G', qty: 10, unit: 'Box', from: 'Sri Ram Traders', to: 'Godown' }] }, en);
-  check('goods text: day and vehicle, then by supplier, each with where it goes', g === 'Goods to bring · 21-12-2026 · KA 01 AB 1234\n\nFrom Sri Ram Traders:\nSugar — 5 Bag → Shop\nParle-G — 10 Box → Godown\n\nFrom Mahesh Agencies:\nRice — 2 Bag', JSON.stringify(g));
+  // 2026-12-21: the vendor sees each line's price when one was typed; the carrier never sees where a line goes.
+  const priced = C.orderShareText({ no: 27, at: '2026-12-21T05:00:00.000Z', lines: [{ name: 'Wheel Soap 10Rs', qty: 1, unit: 'Box', cost: 370 }, { name: 'Sugar', qty: 10, unit: 'Bag', cost: 2800 }, { name: 'Salt', qty: 2, unit: 'Bag', cost: 0 }], total: 28370 }, en);
+  check('order text: each line with its price when typed, none when not', priced === 'Order #27 · 21-12-2026\n\nWheel Soap 10Rs — 1 Box × ₹370 = ₹370\nSugar — 10 Bag × ₹2800 = ₹28000\nSalt — 2 Bag\n\nTotal: ₹28370', JSON.stringify(priced));
+  check('order line: paise kept', C.orderLineText({ name: 'Oil', qty: 3, unit: 'L', cost: 142.5 }) === 'Oil — 3 L × ₹142.50 = ₹427.50', C.orderLineText({ name: 'Oil', qty: 3, unit: 'L', cost: 142.5 }));
+  const g = C.goodsShareText({ date: '2026-12-21', vehicleNo: 'KA 01 AB 1234', lines: [{ name: 'Sugar', qty: 5, unit: 'Bag', from: 'Sri Ram Traders' }, { name: 'Rice', qty: 2, unit: 'Bag', from: 'Mahesh Agencies' }, { name: 'Parle-G', qty: 10, unit: 'Box', from: 'Sri Ram Traders' }] }, en);
+  check('goods text: day and vehicle, then by supplier, no rack or place', g === 'Goods to bring · 21-12-2026 · KA 01 AB 1234\n\nFrom Sri Ram Traders:\nSugar — 5 Bag\nParle-G — 10 Box\n\nFrom Mahesh Agencies:\nRice — 2 Bag', JSON.stringify(g));
+  check('the arrival share never says where a line goes', !/→/.test(fs.readFileSync(path.join(__dirname, '..', 'core', 'src', 'share.ts'), 'utf8')) && !/storeIn\[[^\]]*\][^\n]*\n?[^\n]*\bto:/.test(fs.readFileSync(path.join(__dirname, '..', 'web', 'src', 'roles', 'admin', 'Arrivals.tsx'), 'utf8')));
+  check('the order card sends each line\'s cost', /unit: unitWord\(l\.itemId, l\.unit\), cost: l\.cost \}/.test(fs.readFileSync(path.join(__dirname, '..', 'web', 'src', 'roles', 'admin', 'Buying.tsx'), 'utf8')));
   check('goods text: no supplier known, just the lines', C.goodsShareText({ lines: [{ name: 'Sugar', qty: 5, unit: 'Bag' }] }, en) === 'Goods to bring\n\nSugar — 5 Bag');
   // The screens use them.
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', 'web', 'src', ...p), 'utf8');
   check('the order card shares the order', /<ShareButtons\s+testId="order-share"/.test(read('roles', 'admin', 'Buying.tsx')) && /orderShareText\(/.test(read('roles', 'admin', 'Buying.tsx')));
   check('carrier trips and loads share their goods', /goodsShareText\(/.test(read('roles', 'admin', 'Carriers.tsx')) && /goodsShareText\(/.test(read('roles', 'admin', 'Arrivals.tsx')));
   check('the app opens whatsapp:// in place, a browser wa.me in a new tab', /whatsappUrl\(phone, text, app\)/.test(read('lib', 'share.ts')) && /const app = inApp\(\)/.test(read('lib', 'share.ts')));
-  check('the order line shows the selling unit', /inSellUnit\(it, l\.unit/.test(read('roles', 'admin', 'Buying.tsx')) && !/bi\('each', 'ಒಂದಕ್ಕೆ'\)/.test(read('roles', 'admin', 'Buying.tsx')));
+  check('a saved order\'s prices can be typed after the goods came', /data-edit-prices/.test(read('roles', 'admin', 'Buying.tsx')) && /'\/admin\/purchases\/' \+ p\.id \+ '\/costs'/.test(read('roles', 'admin', 'Buying.tsx')));
+  check('the order line shows the selling unit', /inSellUnit\(\{ \.\.\.it, sellUnit: sellUnits\[it\.id\]/.test(read('roles', 'admin', 'Buying.tsx')) && /'\/admin\/sell-units'/.test(read('roles', 'admin', 'Buying.tsx')) && !/bi\('each', 'ಒಂದಕ್ಕೆ'\)/.test(read('roles', 'admin', 'Buying.tsx')));
   check('the item editor has "Show in billing" per unit', /hideInBilling: !e\.target\.checked/.test(read('pages', 'admin', 'InventoryItem.tsx')) && read('pages', 'admin', 'InventoryItem.tsx').includes("bi('Show in billing', 'ಬಿಲ್ಲಿಂಗ್‌ನಲ್ಲಿ ತೋರಿಸಿ')"));
 }
 

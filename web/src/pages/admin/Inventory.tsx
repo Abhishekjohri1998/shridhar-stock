@@ -23,6 +23,9 @@ export function lowWords(item: Item, lang: Lang): string {
  * the total, and whether that total is running low. Tapping an item opens its page, with its
  * details and its stock on two tabs.
  */
+/** The sort facts before they come, or when they cannot: every sort but the name one is then by name. */
+const NO_FACTS = { sold: {} as Record<string, number>, expiry: {} as Record<string, string>, volatility: {} as Record<string, PriceVolatility> };
+
 export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
   const { t, lang } = useSession();
   const bi = useBi();
@@ -59,18 +62,20 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
   const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
   const [renameBusy, setRenameBusy] = useState(false);
   const live = useLive('stock', 'items');
-  const { value, error, reload } = useLoad(async () => {
-    const [items, stock, locs, facts] = await Promise.all([
-      api.items(true),
-      api.stock(),
-      api.locations(),
-      // What the sorts need: 30-day sold and the soonest expiry. The list works without them.
+  const { value: loaded, error, reload } = useLoad(async () => {
+    const [items, stock, locs] = await Promise.all([api.items(true), api.stock(), api.locations()]);
+    return { items, stock, locs: locs.filter((l) => l.active) };
+  }, [live]);
+  // What the sorts need: 30-day sold, the soonest expiry, price changes. The list never waits for
+  // them (2026-12-21: they took seconds); the sorts use them once they come.
+  const { value: factsGot } = useLoad(
+    () =>
       http
         .get<{ sold: Record<string, number>; expiry: Record<string, string>; volatility?: Record<string, PriceVolatility> }>('/admin/list-facts')
-        .catch(() => ({ sold: {} as Record<string, number>, expiry: {} as Record<string, string>, volatility: {} as Record<string, PriceVolatility> })),
-    ]);
-    return { items, stock, locs: locs.filter((l) => l.active), facts };
-  }, [live]);
+        .catch(() => NO_FACTS),
+    [live],
+  );
+  const value = loaded ? { ...loaded, facts: factsGot ?? NO_FACTS } : null;
   const sortBy: ItemSort = (ITEM_SORTS as readonly string[]).includes(params.get('sort') ?? '') ? (params.get('sort') as ItemSort) : 'name';
   const dirParam = params.get('dir');
   const sortDir: SortDir = dirParam === 'asc' || dirParam === 'desc' ? dirParam : DEFAULT_SORT_DIR[sortBy];

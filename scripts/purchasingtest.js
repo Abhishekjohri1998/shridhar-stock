@@ -133,6 +133,17 @@ async function main() {
     check('B: kg and g costs worked out from the bag', cost(a2, 'kg') === 56.29 && cost(a2, 'g') === 0.0563, JSON.stringify(a2.units));
     eq('B: box landed cost (1080 + 45.71) / 2', cost(s2, 'box'), 562.86);
     eq('B: piece cost from the box', cost(s2, 'pc'), 9.3809);
+
+    // ------------------------------------------------ prices typed after the goods came (2026-12-21)
+    const later = (await call('/admin/pos', { method: 'POST', body: { supplierId: supId, to: godown, lines: [{ itemId: atta.id, unit: 'bag', qty: 2, cost: 0 }] } })).body;
+    eq('P: received with no price', (await call('/admin/pos/' + later.id + '/receive', { method: 'POST', body: {} })).status, 200);
+    const priced = await call('/admin/purchases/' + later.id + '/costs', { method: 'POST', body: { costs: { [atta.id]: 2600 }, updateCost: true } });
+    eq('P: the price is saved afterwards', priced.status, 200);
+    check('P: on the line and on what arrived, and the bill follows', priced.body.lines[0].cost === 2600 && priced.body.received[0].cost === 2600 && priced.body.billTotal === 5200, JSON.stringify(priced.body).slice(0, 400));
+    eq('P: and it is the item\'s cost now', cost(await item(atta.id), 'bag'), 2600);
+    eq('P: a negative price is refused', (await call('/admin/purchases/' + later.id + '/costs', { method: 'POST', body: { costs: { [atta.id]: -1 } } })).status, 400);
+    await call('/admin/purchases/' + later.id + '/costs', { method: 'POST', body: { costs: { [atta.id]: 2700 }, updateCost: false } });
+    eq('P: without updateCost the item keeps its cost', cost(await item(atta.id), 'bag'), 2600);
     const poAfter = (await call('/admin/pos?limit=5')).body.orders.find((x) => x.id === po.id);
     const r = poAfter.received.find((x) => x.itemId === soap.id);
     check('B: the receipt keeps the share, the landed cost and the expiry', r.delivery === 45.71 && r.landed === 562.855 && r.expiry === '2026-10-25', JSON.stringify(poAfter.received));

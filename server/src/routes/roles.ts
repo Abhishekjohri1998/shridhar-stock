@@ -100,7 +100,8 @@ export async function buildHome() {
     repo.listStock(),
     repo.listDocs<Pick<BillMirror, 'id' | 'at' | 'total' | 'cancelled'>>('bills', { filter: { at: { gte: weekStart } }, fields: ['at', 'total', 'cancelled'] }),
     // Lines without their handwriting: Home only counts them.
-    repo.listDocs<Pick<BillMirror, 'id' | 'lines'>>('bills', { filter: { ...live, 'lines.state': 'to-confirm' }, omit: NO_INK }),
+    // Each waiting line's state alone (2026-12-21): whole bills took seconds to come from the database.
+    repo.listDocs<Pick<BillMirror, 'id' | 'lines'>>('bills', { filter: { ...live, 'lines.state': 'to-confirm' }, fields: ['lines.state'] }),
     repo.listDocs<Pick<BillMirror, 'id' | 'balance'>>('bills', { filter: { ...live, balance: { gt: 0 } }, fields: ['balance'] }),
     repo.listDocs<Pick<BillMirror, 'id' | 'inkLines'>>('bills', { filter: { ...live, hasInk: true }, fields: ['inkLines'] }),
     repo.listDocs<Pick<Transfer, 'id' | 'status'>>('transfers', { filter: { status: ['sent', 'requested'] }, fields: ['status'] }),
@@ -274,7 +275,8 @@ roleRoutes.get(
   '/admin/confirm/count',
   admin,
   handler(async (_req, res) => {
-    const bills = await getRepo().listDocs<BillMirror>('bills', { filter: CONFIRM_WAITING, omit: CONFIRM_OMIT });
+    // Each line's state alone (2026-12-21): whole bills took about 5 s to come from the database.
+    const bills = await getRepo().listDocs<Pick<BillMirror, 'id' | 'lines'>>('bills', { filter: CONFIRM_WAITING, fields: ['lines.state'] });
     res.json({ bills: bills.length, lines: bills.reduce((n, b) => n + b.lines.filter((l) => l.state === 'to-confirm').length, 0) });
   }),
 );

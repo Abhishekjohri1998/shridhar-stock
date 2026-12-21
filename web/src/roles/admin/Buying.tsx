@@ -338,6 +338,9 @@ function OrderCard({
   const [paying, setPaying] = useState(false);
   const [details, setDetails] = useState(false);
   const [receiving, setReceiving] = useState(false);
+  // Prices typed after the goods came (2026-12-21): per line, the cost of one in its ordered unit.
+  const [pricing, setPricing] = useState<Record<string, string> | null>(null);
+  const [pricingCost, setPricingCost] = useState(true);
   // Per line, where it is stored: where this item last went on this order, else the old order-level place, else the first place.
   const lastPlace = (itemId: string) => {
     const r = [...(p.received ?? [])].reverse().find((x) => x.itemId === itemId && x.qty > 0);
@@ -419,8 +422,19 @@ function OrderCard({
                 <td className="num">
                   {l.qty} {unitWord(l.itemId, l.unit)}
                 </td>
-                <td className="num">{l.cost ? formatRate(l.cost) : '—'}</td>
-                <td className="num">{l.cost ? <Money v={l.qty * l.cost} /> : '—'}</td>
+                {pricing ? (
+                  <td className="num">
+                    ₹<input inputMode="decimal" className="in-price" data-price-of={l.itemId} value={pricing[l.itemId] ?? ''} placeholder={bi('cost', 'ಬೆಲೆ')}
+                      onChange={(e) => setPricing({ ...pricing, [l.itemId]: e.target.value })} aria-label={bi('Cost of one', 'ಒಂದರ ಬೆಲೆ')} />
+                  </td>
+                ) : (
+                  <td className="num">{l.cost ? formatRate(l.cost) : '—'}</td>
+                )}
+                {pricing ? (
+                  <td className="num">{Number(pricing[l.itemId]) > 0 ? <Money v={l.qty * Number(pricing[l.itemId])} /> : '—'}</td>
+                ) : (
+                  <td className="num">{l.cost ? <Money v={l.qty * l.cost} /> : '—'}</td>
+                )}
                 {receiving && (
                   <td>
                     <label className="check-inline">
@@ -638,13 +652,44 @@ function OrderCard({
                 )}
               </>
             )}
+            {pricing ? (
+              <>
+                {(p.received ?? []).some((r) => r.qty > 0) && (
+                  <label className="check-inline">
+                    <input type="checkbox" checked={pricingCost} onChange={(e) => setPricingCost(e.target.checked)} />
+                    {bi("Also make it the item's cost", 'ಸಾಮಾನಿನ ಬೆಲೆಯೂ ಇದೇ')}
+                  </label>
+                )}
+                <button
+                  className="btn primary"
+                  data-save-prices
+                  disabled={Object.values(pricing).some((v) => v.trim() !== '' && !(Number(v) >= 0))}
+                  onClick={() => {
+                    const costs = Object.fromEntries(Object.entries(pricing).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, Number(v)]));
+                    void act('/admin/purchases/' + p.id + '/costs', { costs, updateCost: pricingCost }, bi('Prices saved.', 'ಬೆಲೆ ಉಳಿಸಲಾಗಿದೆ.')).then(() => setPricing(null));
+                  }}
+                >
+                  ✓ {bi('Save prices', 'ಬೆಲೆ ಉಳಿಸಿ')}
+                </button>
+                <button className="btn" onClick={() => setPricing(null)}>
+                  {bi('Back', 'ಹಿಂದೆ')}
+                </button>
+              </>
+            ) : (
+              stage !== 'cancelled' && (
+                // Some vendors say the price only when the goods come (2026-12-21): typed here, any time.
+                <button className="btn" data-edit-prices onClick={() => setPricing(Object.fromEntries(p.lines.map((l) => [l.itemId, l.cost ? String(l.cost) : ''])))}>
+                  ✏️ {bi('Edit prices', 'ಬೆಲೆ ತಿದ್ದಿ')}
+                </button>
+              )
+            )}
             {bill.pending > 0 && stage !== 'cancelled' && !paying && (
               <button className="btn" onClick={() => setPaying(true)}>
                 + {bi('Payment', 'ಪಾವತಿ')}
               </button>
             )}
             {stage !== 'cancelled' && (
-              // The order for the supplier, on WhatsApp or copied (2026-12-21).
+              // The order for the supplier, on WhatsApp or copied, with each line's price when typed (2026-12-21).
               <ShareButtons
                 testId="order-share"
                 phone={supplierPhone(supplier)}
@@ -655,7 +700,7 @@ function OrderCard({
                       no: p.no,
                       at: p.times.ordered ?? p.at,
                       ...(p.delivery?.expectedOn ? { expectedOn: p.delivery.expectedOn } : {}),
-                      lines: p.lines.map((l) => ({ name: briefName(items.get(l.itemId), l.itemId, lang), qty: l.qty, unit: unitWord(l.itemId, l.unit) })),
+                      lines: p.lines.map((l) => ({ name: briefName(items.get(l.itemId), l.itemId, lang), qty: l.qty, unit: unitWord(l.itemId, l.unit), cost: l.cost })),
                       total,
                     },
                     bi,
@@ -751,6 +796,11 @@ function NewOrder({
   // Who brings it is decided only in Allot; the order keeps just when it is expected.
   const [expectedOn, setExpectedOn] = useState(draft?.expectedOn ?? '');
   const [known, setKnown] = useState<Map<string, ItemBrief>>(() => new Map((draft?.extra?.known ?? []).map((i) => [i.id, i])));
+  // Each item's selling unit as billing has it (chosen, else sold most), for "= 250 Kg · ₹55.40 per Kg".
+  const [sellUnits, setSellUnits] = useState<Record<string, string>>({});
+  useEffect(() => {
+    http.get<Record<string, string>>('/admin/sell-units').then(setSellUnits, () => undefined);
+  }, []);
   const [q, setQ] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1007,7 +1057,8 @@ function NewOrder({
           {(() => {
             // What it costs in the unit the item is SOLD in (the shop's asking, 2026-12-21), not the
             // stock unit: 2 Box of Baba = 160 Pkt · ₹250 per Pkt. Nothing when ordered in that unit.
-            const d = it ? inSellUnit(it, l.unit, Number(l.qty) || 0, Number(l.cost) || 0) : null;
+            // The selling unit is billing's (sell-units: chosen, else sold most), not the base unit.
+            const d = it ? inSellUnit({ ...it, sellUnit: sellUnits[it.id] ?? (it as { sellUnit?: string }).sellUnit }, l.unit, Number(l.qty) || 0, Number(l.cost) || 0) : null;
             if (!d) return null;
             const word = (lang === 'kn' && d.unit.labelKn) || d.unit.label || d.unit.code;
             return (

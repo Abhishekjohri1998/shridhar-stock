@@ -377,7 +377,7 @@ function ArrivingLoad({ ld, places, onDone }: { ld: ArrLoad; places: ArrView['pl
       <div className="bar between mb-0">
         <b>{ld.carrierId === VENDOR ? bi('Vendor brings it', 'ಮಾರಾಟಗಾರರೇ ತರುತ್ತಾರೆ') : ld.carrierName}</b>
         {ld.carrierId !== VENDOR && all.length > 0 && (
-          // What the carrier is to bring, from which supplier, to which place (2026-12-21).
+          // What the carrier is to bring and from which supplier; not where it goes (2026-12-21).
           <ShareButtons
             testId="load-share"
             phone={ld.carrierPhone}
@@ -388,16 +388,12 @@ function ArrivingLoad({ ld, places, onDone }: { ld: ArrLoad; places: ArrView['pl
                   date: ld.date,
                   ...(ld.vehicleNo ? { vehicleNo: ld.vehicleNo } : {}),
                   lines: ld.vendors.flatMap((v) =>
-                    v.lines.map((l) => {
-                      const to = places.find((x) => x.id === (storeIn[keyOf(l.poId, l.itemId)] ?? l.placeId));
-                      return {
-                        name: pickName(l.nameEn, l.nameKn, lang),
-                        qty: l.onLoad,
-                        unit: l.unit,
-                        from: v.name + (v.address ? ', ' + v.address : ''),
-                        ...(to ? { to: pickName(to.name, to.nameKn, lang) } : {}),
-                      };
-                    }),
+                    v.lines.map((l) => ({
+                      name: pickName(l.nameEn, l.nameKn, lang),
+                      qty: l.onLoad,
+                      unit: l.unit,
+                      from: v.name + (v.address ? ', ' + v.address : ''),
+                    })),
                   ),
                 },
                 bi,

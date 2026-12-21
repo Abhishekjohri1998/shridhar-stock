@@ -111,6 +111,23 @@ function without(doc: unknown, paths: string[][]): unknown {
   return out;
 }
 
+/**
+ * Only the paths named, as Mongo's projection does: `lines.state` keeps each line's state alone
+ * (2026-12-21: the waiting count and the list's sort facts read a few fields of many bills).
+ */
+function picked(doc: unknown, paths: string[][]): unknown {
+  if (Array.isArray(doc)) return doc.map((d) => picked(d, paths));
+  if (doc == null || typeof doc !== 'object') return doc;
+  const out: Record<string, unknown> = {};
+  const src = doc as Record<string, unknown>;
+  for (const k of new Set(paths.map((p) => p[0]!))) {
+    if (!(k in src)) continue;
+    const here = paths.filter((p) => p[0] === k);
+    out[k] = here.some((p) => p.length === 1) ? src[k] : picked(src[k], here.map((p) => p.slice(1)));
+  }
+  return out;
+}
+
 /** The file store's reading of a DocQuery's sort, limit and fields, over already-filtered docs. */
 export function shapeDocs<T>(docs: Record<string, unknown>[], q: DocQuery): T[] {
   let out = docs;
@@ -130,8 +147,8 @@ export function shapeDocs<T>(docs: Record<string, unknown>[], q: DocQuery): T[] 
   }
   if (q.limit) out = out.slice(0, q.limit);
   if (q.fields) {
-    const keep = ['id', ...q.fields];
-    out = out.map((d) => Object.fromEntries(keep.filter((k) => k in d).map((k) => [k, d[k]])));
+    const keep = ['id', ...q.fields].map((p) => p.split('.'));
+    out = out.map((d) => picked(d, keep) as Record<string, unknown>);
   } else if (q.omit?.length) {
     const paths = q.omit.map((p) => p.split('.'));
     out = out.map((d) => without(d, paths) as Record<string, unknown>);

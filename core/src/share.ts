@@ -44,13 +44,17 @@ export function shareDate(v: string): string {
   return d + '-' + m + '-' + y;
 }
 
-/** One line of goods: what, how many, in which unit, and where from and to when known. */
+/**
+ * One line of goods: what, how many, in which unit, where it is picked up when known, and (for a
+ * supplier's order) its cost per unit. A carrier is not told where each line goes in the shop
+ * (2026-12-21, the shop's asking): that is decided when the goods arrive.
+ */
 export interface ShareLine {
   name: string;
   qty: number;
   unit: string;
   from?: string;
-  to?: string;
+  cost?: number;
 }
 
 /** "Sugar — 5 Bag". */
@@ -58,35 +62,42 @@ export function shareLineText(l: Pick<ShareLine, 'name' | 'qty' | 'unit'>): stri
   return l.name + ' — ' + l.qty + (l.unit ? ' ' + l.unit : '');
 }
 
+/** "Sugar — 5 Bag × ₹2800 = ₹14000": a supplier's order line with its price, when one was typed. */
+export function orderLineText(l: Pick<ShareLine, 'name' | 'qty' | 'unit' | 'cost'>): string {
+  const cost = l.cost ?? 0;
+  return shareLineText(l) + (cost > 0 ? ' × ' + formatRupees(cost) + ' = ' + formatRupees(l.qty * cost) : '');
+}
+
 /**
  * A purchase order for its supplier: the shop's order number and date, the expected date when set,
- * a line per item, then the total (left off when no cost is known).
+ * a line per item with its price when one was typed (2026-12-21), then the total (left off when no
+ * cost is known).
  *
  *   Order #12 · 21-12-2026
  *   Expected: 24-12-2026
  *
- *   Sugar — 5 Bag
+ *   Sugar — 5 Bag × ₹2800 = ₹14000
  *   Parle-G — 10 Box
  *
- *   Total: ₹14350
+ *   Total: ₹14000
  */
-export function orderShareText(o: { no: number; at: string; expectedOn?: string; lines: Pick<ShareLine, 'name' | 'qty' | 'unit'>[]; total?: number }, bi: Bi): string {
+export function orderShareText(o: { no: number; at: string; expectedOn?: string; lines: Pick<ShareLine, 'name' | 'qty' | 'unit' | 'cost'>[]; total?: number }, bi: Bi): string {
   const head = [bi('Order', 'ಆರ್ಡರ್') + ' #' + o.no + ' · ' + shareDate(o.at)];
   if (o.expectedOn) head.push(bi('Expected', 'ನಿರೀಕ್ಷೆ') + ': ' + shareDate(o.expectedOn));
-  const parts = [head.join('\n'), o.lines.map(shareLineText).join('\n')];
+  const parts = [head.join('\n'), o.lines.map(orderLineText).join('\n')];
   if (o.total != null && o.total > 0) parts.push(bi('Total', 'ಒಟ್ಟು') + ': ' + formatRupees(o.total));
   return parts.join('\n\n');
 }
 
 /**
  * The goods for a carrier: the day and vehicle, then what to bring, together by where it is picked
- * up, each line with where it goes when known.
+ * up. Not where each line goes in the shop (2026-12-21, the shop's asking), nor any price.
  *
  *   Goods to bring · 21-12-2026 · KA 01 AB 1234
  *
  *   From Sri Ram Traders, APMC Yard:
- *   Sugar — 5 Bag → Shop
- *   Parle-G — 10 Box → Godown
+ *   Sugar — 5 Bag
+ *   Parle-G — 10 Box
  */
 export function goodsShareText(o: { date?: string; vehicleNo?: string; lines: ShareLine[] }, bi: Bi): string {
   const head = [bi('Goods to bring', 'ತರಬೇಕಾದ ಸಾಮಾನು'), o.date ? shareDate(o.date) : '', (o.vehicleNo ?? '').trim()].filter(Boolean).join(' · ');
@@ -95,6 +106,6 @@ export function goodsShareText(o: { date?: string; vehicleNo?: string; lines: Sh
     const k = (l.from ?? '').trim();
     byFrom.set(k, [...(byFrom.get(k) ?? []), l]);
   }
-  const blocks = [...byFrom].map(([from, ls]) => (from ? bi('From ' + from + ':', from + ' ಅವರಿಂದ:') + '\n' : '') + ls.map((l) => shareLineText(l) + (l.to ? ' → ' + l.to : '')).join('\n'));
+  const blocks = [...byFrom].map(([from, ls]) => (from ? bi('From ' + from + ':', from + ' ಅವರಿಂದ:') + '\n' : '') + ls.map(shareLineText).join('\n'));
   return [head, ...blocks].join('\n\n');
 }
