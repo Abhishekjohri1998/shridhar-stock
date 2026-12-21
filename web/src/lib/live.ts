@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { hasToken, http } from './api';
+import { apiUrl } from './base';
 
 export type LiveKind = 'bills' | 'stock' | 'transfers' | 'pos' | 'items' | 'link' | 'low' | 'delivery';
 
@@ -43,7 +44,7 @@ async function connect() {
   try {
     const { ticket } = await http.post<{ ticket: string }>('/events/ticket', {});
     if (mine !== generation || listeners.size === 0) return;
-    const es = new EventSource('/api/events?ticket=' + encodeURIComponent(ticket));
+    const es = new EventSource(apiUrl('/events?ticket=' + encodeURIComponent(ticket)));
     source = es;
     es.addEventListener('hello', () => {
       if (source !== es) return;

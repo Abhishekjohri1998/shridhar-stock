@@ -88,6 +88,11 @@ async function main() {
 
     // ------------------------------------------------ signing in
     eq('health', (await call('/health')).body.storage, 'file');
+    // 2026-12-21: the /stock folder of billing's bare-number address is this same site.
+    eq('under /stock: the api answers', (await (await fetch(base + '/stock/api/health')).json()).storage, 'file');
+    eq('under /stock: a query keeps its place', (await fetch(base + '/stock/api/health?x=1')).status, 200);
+    check('under /stock: an unknown api path is still the api\'s 404', (await fetch(base + '/stock/api/nope')).status === 404);
+    check('a path merely starting with stock is not touched', (await fetch(base + '/api/stockx')).status === 404);
     eq('a wrong PIN is refused', (await login(ADMIN_PHONE, '0000')).status, 401);
     const unknown = await login('9999999999', ADMIN_PIN);
     eq('an unknown phone gets the same answer', unknown.body.error, 'Wrong phone number or PIN');

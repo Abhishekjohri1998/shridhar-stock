@@ -6,6 +6,7 @@ import { Timeline } from '../../components/Timeline';
 import { useBi } from '../../components/ui';
 import { useSession } from '../../lib/session';
 import { clockText } from '../../lib/share';
+import { apiUrl } from '../../lib/base';
 
 /** What the server shows a customer of their delivery (see server/src/routes/public.ts). */
 interface TrackView {
@@ -28,7 +29,7 @@ interface TrackView {
 
 /** Fetches a public page's data with no sign-in. 404 means the link has ended. */
 export async function publicGet<T>(path: string): Promise<T | 'gone'> {
-  const r = await fetch('/api' + path, { cache: 'no-store' });
+  const r = await fetch(apiUrl(path), { cache: 'no-store' });
   if (r.status === 404) return 'gone';
   if (!r.ok) throw new Error('Could not load. Check the internet and try again.');
   return (await r.json()) as T;
@@ -98,7 +99,7 @@ export function TrackPage() {
   const over = v === 'gone' || (v && v.status !== 'pending' && v.status !== 'out');
   useEffect(() => {
     if (over) return;
-    const es = new EventSource('/api/t/' + id + '/' + tok + '/events');
+    const es = new EventSource(apiUrl('/t/' + id + '/' + tok + '/events'));
     es.addEventListener('change', () => setN((x) => x + 1));
     es.addEventListener('hello', () => setN((x) => x + 1));
     const t = setInterval(() => setN((x) => x + 1), 30_000);

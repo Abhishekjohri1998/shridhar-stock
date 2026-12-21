@@ -54,6 +54,21 @@ const rice = { units: [{ code: 'kg', label: 'Kg', labelKn: '', perBase: 1, price
   check('the Order tab has no carrier panel and no delivery line', !/CarrierLoads|DeliveryText/.test(buying));
 }
 {
+  // 2026-12-21: the site works in the /stock folder of billing's bare-number address too.
+  const web = (f) => fs.readFileSync(path.join(__dirname, '..', 'web', ...f.split('/')), 'utf8');
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]);
+  const srcs = walk(path.join(__dirname, '..', 'web', 'src')).filter((f) => /\.tsx?$/.test(f));
+  const rooted = srcs.filter((f) => /(fetch|EventSource)\(\s*['"`]\/api/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.basename(f));
+  check('no server call starts at the root: each goes through apiUrl', rooted.length === 0, rooted.join(', '));
+  check('the built files come from /stock/', /base: '\/stock\/'/.test(web('vite.config.ts')));
+  check('the router knows the folder', web('src/main.tsx').includes('<BrowserRouter basename={BASE || undefined}>') && web('src/main.tsx').includes('keepInsideBase();'));
+  check('customer links carry the folder', web('src/lib/share.ts').includes('export const linkUrl = (path: string) => pageUrl(path);'));
+  const base = web('src/lib/base.ts');
+  check('the folder is read from the address', base.includes("/^\\/stock(\\/|$)/.test(window.location.pathname) ? '/stock' : ''"));
+  const server = fs.readFileSync(path.join(__dirname, '..', 'server', 'src', 'index.ts'), 'utf8');
+  check('the server takes /stock off first', server.indexOf("req.url.slice('/stock'.length)") > 0 && server.indexOf("req.url.slice('/stock'.length)") < server.indexOf('app.use(gzip())'));
+}
+{
   const p = C.priceFor(parle, 'pack', 1);
   check('a pack of Parle-G is ₹110, not 24 × ₹5', p.amount === 110 && p.baseQty === 24, JSON.stringify(p));
   const two = C.priceFor(parle, 'pack', 2);

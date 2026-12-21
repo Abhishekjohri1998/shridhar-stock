@@ -77,6 +77,13 @@ waits for the client's explicit yes. That covers:
 - **2026-12-14, barcode labels:** the sticker shows the English name, "Max price" (the unit's `max`,
   else its price) and the bars; the dialog has a label height in mm (default 25, the shop's
   2 x 1 inch roll), sent to the app as `heightMm` (billing build 107 draws the label that tall).
+- **2026-12-21, the /stock folder:** some public wifi cuts any connection naming sslip.io, so the
+  site is also `https://3.111.82.220/stock` (billing's bare-number address; Caddy sends `/stock*`
+  here unchanged). The server takes `/stock` off every request first (`server/src/index.ts`); the
+  build's files come from `/stock/assets` (vite `base`), which therefore load at both addresses.
+  `web/src/lib/base.ts`: `BASE` from the opening address, `apiUrl` for every fetch/EventSource (no
+  `'/api` literal: unittest checks), `pageUrl` for customer links, the router's `basename`, and
+  `keepInsideBase` pulls the billing app's root `pushState` paths back into the folder.
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.

@@ -44,6 +44,16 @@ async function main(): Promise<void> {
   // Behind Caddy on the server, so the client address comes from X-Forwarded-For. The login
   // limit needs the real address, not Caddy's.
   app.set('trust proxy', 'loopback');
+  // The /stock folder of billing's bare-number address (2026-12-21) is this same site: the prefix
+  // comes off before anything else looks at the path. The website's files are built under
+  // /stock/assets, so this is also how they load at stock's own address.
+  app.use((req, _res, next) => {
+    if (req.url === '/stock' || req.url.startsWith('/stock/') || req.url.startsWith('/stock?')) {
+      req.url = req.url.slice('/stock'.length) || '/';
+      if (req.url.startsWith('?')) req.url = '/' + req.url;
+    }
+    next();
+  });
   // Before everything else, so answers and the website go out gzipped (never the live stream).
   app.use(gzip());
   // A restore carries the whole store: its own large limit, for the admin only, before the general one.

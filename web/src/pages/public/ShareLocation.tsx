@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useBi } from '../../components/ui';
 import { LangSwitch, publicGet } from './Track';
+import { apiUrl } from '../../lib/base';
 
 /** A fix this sure (metres) is sent at once; otherwise the best one after 15 s. */
 const GOOD_M = 50;
@@ -28,7 +29,7 @@ export function ShareLocationPage() {
   const send = async (p: { lat: number; lng: number; accuracy?: number }) => {
     setPhase('sending');
     try {
-      const r = await fetch('/api/l/' + id + '/' + tok, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
+      const r = await fetch(apiUrl('/l/' + id + '/' + tok), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
       if (r.status === 404) return setInfo('gone');
       setPhase(r.ok ? 'done' : 'error');
     } catch {

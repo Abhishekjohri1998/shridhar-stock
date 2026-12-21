@@ -1,6 +1,7 @@
 import type { ItemSupplierRow, StockInfo, Item, ItemInput, Location, PlaceLayout, Person, Role, StockLevel, StockMove, AdjustReason } from '@stock/core';
 
 import { takeHandoff } from './handoff';
+import { apiUrl } from './base';
 
 const TOKEN_KEY = 'stock.token';
 
@@ -74,7 +75,7 @@ const WORKER_CALL = /^\/(worker|godown|transfers)\//;
 async function raw(path: string, init: RequestInit = {}): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch('/api' + path, {
+    res = await fetch(apiUrl(path), {
       ...init,
       headers: {
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),

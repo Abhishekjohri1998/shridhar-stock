@@ -1,11 +1,12 @@
 import { whatsappUrl, type PaidBy } from '@stock/core';
 import { inApp } from './inApp';
+import { pageUrl } from './base';
 
 /**
  * The customer's links, shared by hand through WhatsApp (wa.me needs no account or paid API):
  * the admin or worker taps, WhatsApp opens with the message ready, they press send.
  */
-export const linkUrl = (path: string) => window.location.origin + path;
+export const linkUrl = (path: string) => pageUrl(path);
 
 /** https://wa.me/91<10 digits>?text=…, or WhatsApp's own "pick a chat" when there is no phone. */
 export function waLink(phone: string, text: string): string {
