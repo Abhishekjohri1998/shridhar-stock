@@ -816,19 +816,22 @@ purchasingRoutes.get(
         }
     }
     const carName = new Map(carriers.map((c) => [c.id, c.name]));
+    // The carrier's phone and each supplier's address, for sending the carrier the goods (2026-12-21).
+    const carPhone = new Map(carriers.filter((c) => c.phone?.trim()).map((c) => [c.id, c.phone!.trim()]));
     const sup = new Map(suppliers.map((s) => [s.id, s.name]));
+    const supAddress = new Map(suppliers.filter((s) => s.address?.trim()).map((s) => [s.id, s.address!.trim()]));
     const item = new Map(items.map((i) => [i.id, i]));
     const placeOf = new Map(locs.map((l) => [l.id, l]));
     const out = open
       .map((l) => {
-        const vendors = new Map<string, { supplierId: string; name: string; lines: unknown[] }>();
+        const vendors = new Map<string, { supplierId: string; name: string; address?: string; lines: unknown[] }>();
         for (const x of openLoadLines(l)) {
           const p = pos.get(x.poId);
           if (!p) continue;
           const pl = p.lines.find((y) => y.itemId === x.itemId);
           const it = item.get(x.itemId);
           const placeId = lastPlace.get(x.itemId)?.placeId ?? (isActive(linked) ? linked : undefined) ?? (isActive(p.to) ? p.to : undefined) ?? active[0]?.id;
-          const v = vendors.get(p.supplierId) ?? { supplierId: p.supplierId, name: sup.get(p.supplierId) ?? p.supplierId, lines: [] };
+          const v = vendors.get(p.supplierId) ?? { supplierId: p.supplierId, name: sup.get(p.supplierId) ?? p.supplierId, ...(supAddress.has(p.supplierId) ? { address: supAddress.get(p.supplierId) } : {}), lines: [] };
           v.lines.push({ poId: p.id, poNo: p.no, itemId: x.itemId, nameEn: it?.nameEn ?? x.itemId, nameKn: it?.nameKn ?? '', unit: pl?.unit ?? '', onLoad: x.qty, received: receivedQty(p, x.itemId), due: dueOf(p, x.itemId), ...(placeId ? { placeId } : {}) });
           vendors.set(p.supplierId, v);
         }
@@ -836,6 +839,7 @@ purchasingRoutes.get(
           id: l.id,
           carrierId: l.carrierId,
           carrierName: l.carrierId === VENDOR_CARRIER ? VENDOR_NAME : (carName.get(l.carrierId) ?? l.carrierId),
+          ...(carPhone.has(l.carrierId) ? { carrierPhone: carPhone.get(l.carrierId) } : {}),
           ...(l.vehicleNo ? { vehicleNo: l.vehicleNo } : {}),
           ...(l.driverName ? { driverName: l.driverName } : {}),
           date: l.date,

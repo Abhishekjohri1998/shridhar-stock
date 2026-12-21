@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { pickName } from '@stock/core';
+import { goodsShareText, pickName } from '@stock/core';
 import { http } from '../../lib/api';
 import { useLive } from '../../lib/live';
 import { useSession } from '../../lib/session';
 import { Empty, Loading, Select, useBi } from '../../components/ui';
+import { ShareButtons } from '../../components/ShareButtons';
 
 /*
  * The shop's paper flow after the order: Allot (tick the units each carrier brings, or "Vendor
@@ -256,12 +257,14 @@ interface ArrLoad {
   id: string;
   carrierId: string;
   carrierName: string;
+  /** The carrier's phone, for sending them the goods on WhatsApp (2026-12-21). */
+  carrierPhone?: string;
   vehicleNo?: string;
   driverName?: string;
   date: string;
   notes: string;
   stored: ArrStored[];
-  vendors: { supplierId: string; name: string; lines: ArrLine[] }[];
+  vendors: { supplierId: string; name: string; address?: string; lines: ArrLine[] }[];
 }
 interface ArrView {
   loads: ArrLoad[];
@@ -371,7 +374,38 @@ function ArrivingLoad({ ld, places, onDone }: { ld: ArrLoad; places: ArrView['pl
   };
   return (
     <div className="card" data-tour="arriving-carrier">
-      <b>{ld.carrierId === VENDOR ? bi('Vendor brings it', 'ಮಾರಾಟಗಾರರೇ ತರುತ್ತಾರೆ') : ld.carrierName}</b>
+      <div className="bar between mb-0">
+        <b>{ld.carrierId === VENDOR ? bi('Vendor brings it', 'ಮಾರಾಟಗಾರರೇ ತರುತ್ತಾರೆ') : ld.carrierName}</b>
+        {ld.carrierId !== VENDOR && all.length > 0 && (
+          // What the carrier is to bring, from which supplier, to which place (2026-12-21).
+          <ShareButtons
+            testId="load-share"
+            phone={ld.carrierPhone}
+            to={ld.carrierName}
+            text={() =>
+              goodsShareText(
+                {
+                  date: ld.date,
+                  ...(ld.vehicleNo ? { vehicleNo: ld.vehicleNo } : {}),
+                  lines: ld.vendors.flatMap((v) =>
+                    v.lines.map((l) => {
+                      const to = places.find((x) => x.id === (storeIn[keyOf(l.poId, l.itemId)] ?? l.placeId));
+                      return {
+                        name: pickName(l.nameEn, l.nameKn, lang),
+                        qty: l.onLoad,
+                        unit: l.unit,
+                        from: v.name + (v.address ? ', ' + v.address : ''),
+                        ...(to ? { to: pickName(to.name, to.nameKn, lang) } : {}),
+                      };
+                    }),
+                  ),
+                },
+                bi,
+              )
+            }
+          />
+        )}
+      </div>
       <div className="muted">{[ld.vehicleNo, ld.driverName, ld.date].filter(Boolean).join(' · ')}</div>
       {err && <div className="msg err">{err}</div>}
       {ld.vendors.map((v) => {

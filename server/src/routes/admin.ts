@@ -1001,12 +1001,16 @@ adminRoutes.post(
       // the level the item has, and so does an empty low_<place> for that place.
       const oldLow = old ? lowAtOf(old) : undefined;
       const oldPlaceLow = old ? lowAtPlaceOf(old) : {};
-      // A file without the barcodes column keeps each unit's codes, matched by unit code.
+      // A file without the barcodes column keeps each unit's codes, matched by unit code. A unit
+      // kept out of billing stays out: the file has no column for it.
       const units = old
         ? raw.units.map((u) => {
-            if (u.barcodes) return u;
-            const was = old.units.find((o) => o.code.toLowerCase() === u.code.toLowerCase())?.barcodes;
-            return was?.length ? { ...u, barcodes: was } : u;
+            const was = old.units.find((o) => o.code.toLowerCase() === u.code.toLowerCase());
+            return {
+              ...u,
+              ...(!u.barcodes && was?.barcodes?.length ? { barcodes: was.barcodes } : {}),
+              ...(was?.hideInBilling ? { hideInBilling: true } : {}),
+            };
           })
         : raw.units;
       const merged: ItemInput = old

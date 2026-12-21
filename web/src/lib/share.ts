@@ -1,4 +1,5 @@
-import type { PaidBy } from '@stock/core';
+import { whatsappUrl, type PaidBy } from '@stock/core';
+import { inApp } from './inApp';
 
 /**
  * The customer's links, shared by hand through WhatsApp (wa.me needs no account or paid API):
@@ -69,5 +70,26 @@ export function paidWord(p: PaidBy, bi: (en: string, kn: string) => string): str
 export function openLink(url: string, w?: Window | null): void {
   if (w) w.location.href = url;
   else window.open(url, '_blank', 'noopener');
+}
+
+/**
+ * Opens WhatsApp with the text ready, in the chat of `phone` when there is one, else WhatsApp's
+ * "send to…" chooser (2026-12-21). In a browser wa.me in a new tab. Inside the billing app the
+ * whatsapp:// link, followed in place: the app hands every link that is not http(s) to Android,
+ * while wa.me would load inside the app's WebView. Returns the link opened.
+ */
+export function openWhatsApp(phone: string | undefined, text: string): string {
+  const app = inApp();
+  const url = whatsappUrl(phone, text, app);
+  if (!app) {
+    window.open(url, '_blank', 'noopener');
+    return url;
+  }
+  const a = document.createElement('a');
+  a.href = url;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  return url;
 }
 

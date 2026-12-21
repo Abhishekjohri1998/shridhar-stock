@@ -80,6 +80,12 @@ async function main() {
   const two = await start({ LINK_KEY: KEY, SHOP_ADMIN_PHONE: '+91 90000 00002' }, async (repo, hashPin) => {
     await repo.createPerson({ id: 'p_a1', name: 'First', phone: '9000000001', role: 'admin', active: true, pinHash: hashPin('4821'), tv: 1, createdAt: '2020-01-01T00:00:00.000Z' });
     await repo.createPerson({ id: 'p_a2', name: 'Second', phone: '9000000002', role: 'admin', active: true, pinHash: hashPin('4821'), tv: 1, createdAt: '2021-01-01T00:00:00.000Z' });
+    // "SVT 1kg" (2026-12-21): counted in boxes, sold by the piece, and boxes sold more lately.
+    const at = new Date().toISOString();
+    await repo.saveItem({ id: 'it_svt', nameEn: 'SVT 1kg', nameKn: 'ಎಸ್‌ವಿಟಿ', units: [{ code: 'Piece', label: 'Piece', labelKn: 'ಪೀಸ್', perBase: 1, price: 155 }, { code: 'Box', label: 'Box', labelKn: 'ಬಾಕ್ಸ್', perBase: 10, price: 1510 }], defaultUnit: 'Box', sellUnit: 'Piece', aliases: [], racks: {}, active: true, updatedAt: at });
+    const line = (unit, i) => ({ i, name: 'SVT', qty: 1, rate: unit === 'Box' ? 1510 : 155, amount: unit === 'Box' ? 1510 : 155, state: 'typed-match', itemId: 'it_svt', unit });
+    const bills = [['Box'], ['Box'], ['Box'], ['Piece']].map((units, i) => ({ id: 'b_svt' + i, no: 900 + i, at, lines: units.map((u, k) => line(u, k + 1)), total: 0, paid: 0, balance: 0 }));
+    await repo.putDocs('bills', bills);
   });
   const none = await start({ LINK_KEY: KEY }, async (repo, hashPin) => {
     await repo.createPerson({ id: 'p_x', name: 'Gone', phone: '9000000001', role: 'admin', active: false, pinHash: hashPin('4821'), tv: 1, createdAt: '2020-01-01T00:00:00.000Z' });
@@ -101,7 +107,22 @@ async function main() {
       return { status: r.status, body: await r.json().catch(() => null) };
     };
 
-    const rice = (await call('/items', { nameEn: 'Sona Masoori rice', nameKn: 'ಅಕ್ಕಿ', units: [{ code: 'kg', label: 'Kg', labelKn: 'ಕೆಜಿ', perBase: 1, price: 60, min: 55, max: 65, slabs: [{ minQty: 25, rate: 56 }] }], aliases: [], racks: {}, reorderAt: {} })).body;
+    // ---- a selling unit the shop chose leads, whatever sold (2026-12-21)
+    {
+      const tl = await fetch(two.base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: '9000000002', pin: '4821' }) });
+      const tTok = (await tl.json()).token;
+      const svt = async () => (await link('/items?q=svt', null, KEY, two.base)).body.items.find((i) => i.id === 'it_svt');
+      const s1 = await svt();
+      check('SVT: the chosen selling unit (Piece) leads and is picked, though boxes sold more', s1 && s1.units.map((u) => u.code).join() === 'Piece,Box' && s1.sellUnit === 'Piece', JSON.stringify(s1));
+      const all = await (await fetch(two.base + '/api/items', { headers: { Authorization: 'Bearer ' + tTok } })).json();
+      const { id: _id, updatedAt: _u, sellUnit: _s, ...rest } = all.find((i) => i.id === 'it_svt');
+      const cleared = await fetch(two.base + '/api/items/it_svt', { method: 'PUT', headers: { Authorization: 'Bearer ' + tTok, 'Content-Type': 'application/json' }, body: JSON.stringify(rest) });
+      eq('(the selling unit is cleared)', cleared.status, 200);
+      const s3 = await svt();
+      check('SVT with no selling unit chosen: the box sold most leads, as before', s3 && s3.units.map((u) => u.code).join() === 'Box,Piece' && s3.sellUnit === 'Box', JSON.stringify(s3));
+    }
+
+    const rice =(await call('/items', { nameEn: 'Sona Masoori rice', nameKn: 'ಅಕ್ಕಿ', units: [{ code: 'kg', label: 'Kg', labelKn: 'ಕೆಜಿ', perBase: 1, price: 60, min: 55, max: 65, slabs: [{ minQty: 25, rate: 56 }] }], aliases: [], racks: {}, reorderAt: {} })).body;
     const parle = (await call('/items', { nameEn: 'Parle-G', nameKn: 'ಪಾರ್ಲೆ-ಜಿ', units: [{ code: 'pc', label: 'pc', labelKn: 'ಪೀಸ್', perBase: 1, price: 5, min: 4, max: 6 }, { code: 'pack', label: 'Pack', labelKn: 'ಪ್ಯಾಕ್', perBase: 24, price: 110 }], aliases: [{ text: 'biscuit' }], racks: {}, reorderAt: {} })).body;
     check('items made', rice && rice.id && parle && parle.id, JSON.stringify(rice));
 
@@ -208,6 +229,21 @@ async function main() {
       await link('/barcode?code=4000000000001');
       const del = await fetch(on.base + '/api/admin/unknown-scans/4000000000001', { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
       eq('dismissing takes it off', del.status === 204 && (await call('/admin/unknown-scans')).body.scans.length, 0);
+    }
+
+    // ---- units kept in stock for reference only (2026-12-21)
+    {
+      const body = { nameEn: 'Haldiram bhujia', nameKn: 'ಭುಜಿಯಾ', sellUnit: 'pkt', units: [{ code: 'pkt', label: 'Packet', labelKn: 'ಪ್ಯಾಕೆಟ್', perBase: 1, price: 10 }, { code: 'carton', label: 'Carton', labelKn: 'ಕಾರ್ಟನ್', perBase: 48, price: 450, hideInBilling: true, barcodes: ['18901234500011'] }, { code: 'line', label: 'Line', labelKn: '', perBase: 12, price: 115 }], aliases: [], racks: {}, reorderAt: {} };
+      const bh = (await call('/items', body)).body;
+      check('a unit kept out of billing is saved with its flag', bh && bh.units[1].hideInBilling === true && !('hideInBilling' in bh.units[0]), JSON.stringify(bh && bh.units));
+      const found = (await link('/items?q=bhujia')).body.items.find((i) => i.id === bh.id);
+      check("billing's search leaves the hidden unit out", found && found.units.map((u) => u.code).join() === 'pkt,line' && found.sellUnit === 'pkt' && !JSON.stringify(found).includes('hideInBilling'), JSON.stringify(found));
+      const scan = (await link('/barcode?code=18901234500011')).body.item;
+      check('a scan of its own code still sends it', scan && scan.matchedUnit === 'carton' && scan.units.map((u) => u.code).join() === 'pkt,carton,line', JSON.stringify(scan));
+      eq('(every unit hidden)', (await put(bh.id, { ...body, units: body.units.map((u) => ({ ...u, hideInBilling: true })) })).status, 200);
+      const only = (await link('/items?q=bhujia')).body.items.find((i) => i.id === bh.id);
+      check('every unit hidden: the selling unit still goes, so it can be billed', only && only.units.map((u) => u.code).join() === 'pkt' && only.sellUnit === 'pkt', JSON.stringify(only));
+      eq('a quote for a hidden unit still answers', (await link('/quote?item=' + bh.id + '&unit=carton&qty=1')).body.rate, 450);
     }
 
     // ---- quote

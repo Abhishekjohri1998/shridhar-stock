@@ -848,12 +848,36 @@ async function ledger() {
 // What sells most comes first in billing's search (build 100).
 {
   const unit = (code, perBase, price = 1) => ({ code, label: code, labelKn: '', perBase, price });
-  const sugar = { nameEn: 'Sugar', nameKn: 'ಸಕ್ಕರೆ', sellUnit: 'Kg', units: [unit('gm', 1), unit('500g', 500), unit('Kg', 1000), unit('Bag', 50000)] };
-  const codes = (sold) => C.unitsBySales(sugar, sold).map((u) => u.code).join();
-  check('nothing sold: the selling unit and the shop\'s order', codes({}) === 'Kg,Bag,500g,gm', codes({}));
+  // Counted in Kg with no selling unit chosen: what sells leads (build 100).
+  const sugar = { nameEn: 'Sugar', nameKn: 'ಸಕ್ಕರೆ', defaultUnit: 'Kg', units: [unit('gm', 1), unit('500g', 500), unit('Kg', 1000), unit('Bag', 50000)] };
+  const codes = (sold, it = sugar) => C.unitsBySales(it, sold).map((u) => u.code).join();
+  check('nothing sold: the default unit and the shop\'s order', codes({}) === 'Kg,Bag,500g,gm', codes({}));
   check('500g sold most: it comes first', codes({ '500g': 12, Kg: 4 }) === '500g,Kg,Bag,gm', codes({ '500g': 12, Kg: 4 }));
   check('equal sales keep the item\'s order', codes({ Bag: 2, gm: 2 }) === 'Bag,gm,Kg,500g', codes({ Bag: 2, gm: 2 }));
   check('the item itself is not reordered', sugar.units[0].code === 'gm');
+  // A selling unit the shop chose always leads, the rest by sales (2026-12-21).
+  const sold = { ...sugar, sellUnit: 'Kg' };
+  check('a chosen selling unit stays first however the others sold', codes({ '500g': 12, Kg: 4, Bag: 1 }, sold) === 'Kg,500g,Bag,gm', codes({ '500g': 12, Kg: 4, Bag: 1 }, sold));
+  check('chosen in another spelling, still first', codes({ '500g': 12 }, { ...sugar, sellUnit: ' kg ' }) === 'Kg,500g,Bag,gm', codes({ '500g': 12 }, { ...sugar, sellUnit: ' kg ' }));
+  check('a chosen unit the item no longer has changes nothing', codes({ '500g': 12 }, { ...sugar, sellUnit: 'Crate' }) === '500g,Kg,Bag,gm');
+  // "SVT 1kg": counted in boxes, sold by the piece, boxes sold more lately: Piece first and picked.
+  const svt = { nameEn: 'SVT 1kg', nameKn: '', defaultUnit: 'Box', sellUnit: 'Piece', units: [unit('Piece', 1, 155), unit('Box', 10, 1510)] };
+  const b = C.unitsForBilling(svt, { Box: 9, Piece: 2 });
+  check('SVT: Piece first and picked though boxes sold more', b.units.map((u) => u.code).join() === 'Piece,Box' && b.sell.code === 'Piece', JSON.stringify(b));
+  const noChoice = C.unitsForBilling({ ...svt, sellUnit: undefined }, { Box: 9, Piece: 2 });
+  check('SVT with no selling unit chosen: the box sold most leads, as before', noChoice.units[0].code === 'Box' && noChoice.sell.code === 'Box', JSON.stringify(noChoice));
+  check('nothing sold, nothing chosen: the default unit is picked', C.unitsForBilling({ ...svt, sellUnit: undefined }).sell.code === 'Box');
+  // Units kept for reference only (2026-12-21).
+  const hid = { ...svt, units: [unit('Piece', 1, 155), { ...unit('Box', 10, 1510), hideInBilling: true }, unit('Line', 5, 760)] };
+  const h1 = C.unitsForBilling(hid, { Box: 9 });
+  check('a hidden unit is left out of billing', h1.units.map((u) => u.code).join() === 'Piece,Line' && h1.sell.code === 'Piece', JSON.stringify(h1));
+  const h2 = C.unitsForBilling(hid, {}, 'box');
+  check('but a scan of its own code still sends it', h2.units.map((u) => u.code).join() === 'Piece,Box,Line', JSON.stringify(h2));
+  const allHid = { ...svt, units: svt.units.map((u) => ({ ...u, hideInBilling: true })) };
+  const h3 = C.unitsForBilling(allHid, { Box: 9 });
+  check('every unit hidden: the selling unit still goes', h3.units.map((u) => u.code).join() === 'Piece' && h3.sell.code === 'Piece', JSON.stringify(h3));
+  const h4 = C.unitsForBilling({ ...hid, units: [{ ...unit('Piece', 1, 155), hideInBilling: true }, unit('Box', 10, 1510)] });
+  check('a hidden selling unit gives way to the first unit shown', h4.units.map((u) => u.code).join() === 'Box' && h4.sell.code === 'Box', JSON.stringify(h4));
   const item = { nameEn: 'Sugar', nameKn: 'ಸಕ್ಕರೆ', aliases: [{ text: 'sakkare' }] };
   check('match tiers: exact, start, word start, other', [C.matchTier(item, 'sugar'), C.matchTier(item, 'su'), C.matchTier({ nameEn: 'White sugar', nameKn: '' }, 'sug'), C.matchTier(item, 'ಸಕ್ಕ')].join() === '0,1,2,1');
   check('an other name counts as a name', C.matchTier(item, 'sakkare') === 0);
@@ -1338,6 +1362,60 @@ async function ledger() {
   check('groups: no group, no match', !C.categoryMatches(undefined, 'bis'));
 
   check('sold to: the bill in a sale\'s ref', C.billNoOfRef('bill 351 line 4') === 351 && C.billNoOfRef('order 12') === null && C.billNoOfRef(undefined) === null);
+}
+
+// ---------------------------------------------------------------- 2026-12-21: units kept out of billing, orders in the default unit, sharing
+{
+  const unit = (code, perBase, price, extra = {}) => ({ code, label: code, labelKn: '', perBase, price, ...extra });
+  const svt = { id: 'i_svt', nameEn: 'SVT 1kg', nameKn: '', defaultUnit: 'Box', sellUnit: 'Piece', aliases: [], racks: {}, active: true, updatedAt: '', units: [unit('Piece', 1, 155), unit('Box', 10, 1510, { hideInBilling: true })] };
+  const ok = C.checkItem(svt);
+  check('hidden from billing: checkItem keeps the flag', ok.ok && ok.value.units[1].hideInBilling === true && !('hideInBilling' in ok.value.units[0]), JSON.stringify(ok.value && ok.value.units));
+  const odd = C.checkItem({ ...svt, units: [unit('Piece', 1, 155, { hideInBilling: 'yes' }), unit('Box', 10, 1510, { hideInBilling: false })] });
+  check('hidden from billing: only a real true hides a unit', odd.ok && odd.value.units.every((u) => !('hideInBilling' in u)), JSON.stringify(odd.value && odd.value.units));
+  const f = C.itemToForm(svt);
+  check('hidden from billing: the form shows it unticked, the rest ticked', f.units[1].hideInBilling === true && !f.units[0].hideInBilling);
+  const back = C.formToInput(f);
+  check('hidden from billing: saved back from the form', back.units[1].hideInBilling === true && !('hideInBilling' in back.units[0]), JSON.stringify(back.units));
+  const shown = C.formToInput({ ...f, units: f.units.map((u) => ({ ...u, hideInBilling: false })) });
+  check('hidden from billing: ticking it again shows it', shown.units.every((u) => !('hideInBilling' in u)));
+  check('hidden from billing: a quick price change keeps it', C.quickPriceInput(svt, 0, '160').units[1].hideInBilling === true);
+  check('hidden from billing: "fill in later" keeps it', C.formToLaterInput(f).units[1].hideInBilling === true);
+
+  // A purchase order line in the item's default unit: 5 Bag of sugar is 250 Kg, ₹2770 a Bag is ₹55.4 a Kg.
+  const sugar = { defaultUnit: 'Kg', units: [unit('gm', 1, 0.06), unit('Kg', 1000, 58), unit('Bag', 50000, 2850)] };
+  const d = C.inDefaultUnit(sugar, 'Bag', 5, 2770);
+  check('order line: 5 Bag is 250 Kg at ₹55.4 a Kg', d && d.qty === 250 && d.unit.code === 'Kg' && d.cost === 55.4, JSON.stringify(d));
+  check('order line: nothing when ordered in the default unit', C.inDefaultUnit(sugar, 'Kg', 5, 58) === null && C.inDefaultUnit(sugar, 'kg', 5) === null);
+  check('order line: a smaller unit too (500 gm = 0.5 Kg)', C.inDefaultUnit(sugar, 'gm', 500, 0.06).qty === 0.5);
+  check('order line: no cost, no rate', C.inDefaultUnit(sugar, 'Bag', 2).cost === null && C.inDefaultUnit(sugar, 'Bag', 2, 0).cost === null);
+  check('order line: no default chosen reads the first unit', C.inDefaultUnit({ units: sugar.units }, 'Bag', 5, 2770).qty === 250000 && C.inDefaultUnit({ units: sugar.units }, 'Bag', 5, 2770).cost === 0.0554);
+  check('order line: an unknown unit or no quantity says nothing', C.inDefaultUnit(sugar, 'Crate', 5) === null && C.inDefaultUnit(sugar, 'Bag', 0) === null);
+
+  // WhatsApp and the shared text.
+  check('WhatsApp number: ten digits get 91', C.waPhone('98860 12345') === '919886012345' && C.waPhone('+91 98860-12345') === '919886012345' && C.waPhone('098860 12345') === '919886012345');
+  check('WhatsApp number: none or too short is no number', C.waPhone('') === '' && C.waPhone(undefined) === '' && C.waPhone('12345') === '');
+  check('WhatsApp link in a browser: wa.me with the chat', C.whatsappUrl('9886012345', 'a b&c', false) === 'https://wa.me/919886012345?text=a%20b%26c', C.whatsappUrl('9886012345', 'a b&c', false));
+  check('WhatsApp link in the app: whatsapp://', C.whatsappUrl('9886012345', 'hi', true) === 'whatsapp://send?phone=919886012345&text=hi', C.whatsappUrl('9886012345', 'hi', true));
+  check('WhatsApp link with no phone: the chooser', C.whatsappUrl('', 'hi', true) === 'whatsapp://send?text=hi' && C.whatsappUrl(undefined, 'hi', false) === 'https://wa.me/?text=hi');
+  check('share date: a day and a time in India', C.shareDate('2026-12-24') === '24-12-2026' && C.shareDate('2026-12-20T20:00:00.000Z') === '21-12-2026' && C.shareDate('soon') === 'soon');
+  const en = (a) => a;
+  const kn = (_a, b) => b;
+  const order = { no: 12, at: '2026-12-21T05:00:00.000Z', expectedOn: '2026-12-24', lines: [{ name: 'Sugar', qty: 5, unit: 'Bag' }, { name: 'Parle-G', qty: 10, unit: 'Box' }], total: 14350 };
+  const t = C.orderShareText(order, en);
+  check('order text: number, date, expected, a line each, total', t === 'Order #12 · 21-12-2026\nExpected: 24-12-2026\n\nSugar — 5 Bag\nParle-G — 10 Box\n\nTotal: ₹14350', JSON.stringify(t));
+  const t2 = C.orderShareText({ ...order, expectedOn: undefined, total: 0 }, en);
+  check('order text: no expected date, no cost known: neither line', t2 === 'Order #12 · 21-12-2026\n\nSugar — 5 Bag\nParle-G — 10 Box', JSON.stringify(t2));
+  check('order text in Kannada', C.orderShareText(order, kn).startsWith('ಆರ್ಡರ್ #12 · 21-12-2026\nನಿರೀಕ್ಷೆ: 24-12-2026') && C.orderShareText(order, kn).endsWith('ಒಟ್ಟು: ₹14350'));
+  const g = C.goodsShareText({ date: '2026-12-21', vehicleNo: 'KA 01 AB 1234', lines: [{ name: 'Sugar', qty: 5, unit: 'Bag', from: 'Sri Ram Traders', to: 'Shop' }, { name: 'Rice', qty: 2, unit: 'Bag', from: 'Mahesh Agencies' }, { name: 'Parle-G', qty: 10, unit: 'Box', from: 'Sri Ram Traders', to: 'Godown' }] }, en);
+  check('goods text: day and vehicle, then by supplier, each with where it goes', g === 'Goods to bring · 21-12-2026 · KA 01 AB 1234\n\nFrom Sri Ram Traders:\nSugar — 5 Bag → Shop\nParle-G — 10 Box → Godown\n\nFrom Mahesh Agencies:\nRice — 2 Bag', JSON.stringify(g));
+  check('goods text: no supplier known, just the lines', C.goodsShareText({ lines: [{ name: 'Sugar', qty: 5, unit: 'Bag' }] }, en) === 'Goods to bring\n\nSugar — 5 Bag');
+  // The screens use them.
+  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', 'web', 'src', ...p), 'utf8');
+  check('the order card shares the order', /<ShareButtons\s+testId="order-share"/.test(read('roles', 'admin', 'Buying.tsx')) && /orderShareText\(/.test(read('roles', 'admin', 'Buying.tsx')));
+  check('carrier trips and loads share their goods', /goodsShareText\(/.test(read('roles', 'admin', 'Carriers.tsx')) && /goodsShareText\(/.test(read('roles', 'admin', 'Arrivals.tsx')));
+  check('the app opens whatsapp:// in place, a browser wa.me in a new tab', /whatsappUrl\(phone, text, app\)/.test(read('lib', 'share.ts')) && /const app = inApp\(\)/.test(read('lib', 'share.ts')));
+  check('the order line shows the default unit', /inDefaultUnit\(it, l\.unit/.test(read('roles', 'admin', 'Buying.tsx')) && !/bi\('each', 'ಒಂದಕ್ಕೆ'\)/.test(read('roles', 'admin', 'Buying.tsx')));
+  check('the item editor has "Show in billing" per unit', /hideInBilling: !e\.target\.checked/.test(read('pages', 'admin', 'InventoryItem.tsx')) && read('pages', 'admin', 'InventoryItem.tsx').includes("bi('Show in billing', 'ಬಿಲ್ಲಿಂಗ್‌ನಲ್ಲಿ ತೋರಿಸಿ')"));
 }
 
 ledger()

@@ -22,6 +22,8 @@ export interface UnitForm {
   slabs: { minQty: string; rate: string }[];
   /** The barcodes on this unit, as chips. Absent on forms made before barcodes existed. */
   barcodes?: string[];
+  /** Left out of billing's suggestions, kept for reference (the "Show in billing" box unticked). */
+  hideInBilling?: boolean;
 }
 
 export interface ItemForm {
@@ -85,6 +87,7 @@ export function itemToForm(item: Item): ItemForm {
       cost: text(u.cost),
       slabs: (u.slabs ?? []).map((x) => ({ minQty: String(x.minQty), rate: String(x.rate) })),
       barcodes: [...(u.barcodes ?? [])],
+      ...(u.hideInBilling ? { hideInBilling: true } : {}),
     })),
     aliases: item.aliases.map((a) => (a.unit ? a.text + ', ' + a.unit : a.text)).join('\n'),
     racks: { ...item.racks },
@@ -116,6 +119,7 @@ export function formToInput(f: ItemForm, active?: boolean): ItemInput {
       ...(num(u.max) != null ? { max: num(u.max) } : {}),
       ...(num(u.cost) != null ? { cost: num(u.cost) } : {}),
       ...(u.barcodes?.length ? { barcodes: u.barcodes } : {}),
+      ...(u.hideInBilling ? { hideInBilling: true } : {}),
     })),
     aliases: f.aliases
       .split('\n')

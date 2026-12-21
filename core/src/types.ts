@@ -86,6 +86,12 @@ export interface ItemUnit {
    * `cleanBarcode`. A scan at the counter bills this unit. No code is on two active items.
    */
   barcodes?: string[];
+  /**
+   * Kept in stock for reference only (2026-12-21, the owner's asking): billing's search leaves this
+   * unit out. A scan of its own barcode still bills it, and an item whose every unit is hidden still
+   * offers its selling unit, so it stays usable. Absent means shown.
+   */
+  hideInBilling?: boolean;
 }
 
 /** Another name the item goes by on a bill: "parle", "ಪಾರ್ಲೆ", "parle pack". */

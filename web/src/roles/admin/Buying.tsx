@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CHECK_CONDITIONS, costFromTotal, lineTotal, describeQty, formatRate, landedUnitCost, pickName, poBill, poProgress, poStage, receivedQty, splitCharge, type Carrier, type CarrierTrip, type CheckCondition, type DeliveryMode, type Item, type SupplierContact, type ItemSupplierRow, type Location, type PurchaseOrder, type Refill, type Supplier } from '@stock/core';
+import { CHECK_CONDITIONS, costFromTotal, lineTotal, describeQty, formatRate, formatRupees, inDefaultUnit, landedUnitCost, orderShareText, pickName, poBill, poProgress, poStage, receivedQty, splitCharge, type Carrier, type CarrierTrip, type CheckCondition, type DeliveryMode, type Item, type SupplierContact, type ItemSupplierRow, type Location, type PurchaseOrder, type Refill, type Supplier } from '@stock/core';
 import { api, http } from '../../lib/api';
 import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
 import { statusWord } from '../../lib/words';
 import { Empty, Loading, Money, Select, Status, Tabs, useBi, when, Table } from '../../components/ui';
+import { ShareButtons } from '../../components/ShareButtons';
 import { AllotTab, ArrivingTab } from './Arrivals';
 import { BillLine, ChecklistList, CONDITION_WORDS, deleteChecklist, deletePurchase, PaymentForm, PaymentsList, SupplierHistory, useCarriers } from './VendorHistory';
 
@@ -82,6 +83,9 @@ interface LowRow {
 }
 
 const briefName = (it: ItemBrief | undefined, id: string, lang: 'en' | 'kn') => (it ? pickName(it.nameEn, it.nameKn, lang) : id);
+
+/** The number to send a supplier an order on: theirs, else the first of their people with one. */
+const supplierPhone = (s: Supplier | undefined) => (s?.phone?.trim() ? s.phone : (s?.contacts ?? []).find((c) => c.phone?.trim())?.phone) || undefined;
 
 /**
  * Buying, for the admin only: one short form (supplier, items, save), then each order is either
@@ -639,6 +643,26 @@ function OrderCard({
                 + {bi('Payment', 'ಪಾವತಿ')}
               </button>
             )}
+            {stage !== 'cancelled' && (
+              // The order for the supplier, on WhatsApp or copied (2026-12-21).
+              <ShareButtons
+                testId="order-share"
+                phone={supplierPhone(supplier)}
+                to={supplier?.name}
+                text={() =>
+                  orderShareText(
+                    {
+                      no: p.no,
+                      at: p.times.ordered ?? p.at,
+                      ...(p.delivery?.expectedOn ? { expectedOn: p.delivery.expectedOn } : {}),
+                      lines: p.lines.map((l) => ({ name: briefName(items.get(l.itemId), l.itemId, lang), qty: l.qty, unit: unitWord(l.itemId, l.unit) })),
+                      total,
+                    },
+                    bi,
+                  )
+                }
+              />
+            )}
             <button
               type="button"
               className="btn ghost"
@@ -981,16 +1005,15 @@ function NewOrder({
             </button>
           </div>
           {(() => {
-            // How many base units this is, when the unit is a pack: 2 Box = 288 Pc.
-            const u = it?.units.find((x) => x.code === l.unit);
-            const base = it?.units.find((x) => x.perBase === 1) ?? it?.units[0];
-            const q = Number(l.qty) || 0;
-            if (!u || !base || u.perBase <= 1 || q <= 0) return null;
-            const n = Math.round(q * u.perBase * 1000) / 1000;
+            // The line in the item's default unit (2026-12-21): 5 Bag of sugar = 250 Kg · ₹55.40 per Kg.
+            // Nothing when the line is already in the default unit.
+            const d = it ? inDefaultUnit(it, l.unit, Number(l.qty) || 0, Number(l.cost) || 0) : null;
+            if (!d) return null;
+            const word = (lang === 'kn' && d.unit.labelKn) || d.unit.label || d.unit.code;
             return (
               <div className="muted small" data-testid="order-line-base">
-                = {n} {(lang === 'kn' && base.labelKn) || base.label}
-                {Number(l.cost) > 0 && ' · ' + formatRate(Math.round((Number(l.cost) / u.perBase) * 100) / 100) + ' ' + bi('each', 'ಒಂದಕ್ಕೆ')}
+                = {d.qty} {word}
+                {d.cost != null && ' · ' + (d.cost >= 1 ? formatRupees(d.cost) : formatRate(d.cost)) + ' ' + bi('per ' + word, 'ಪ್ರತಿ ' + word)}
               </div>
             );
           })()}

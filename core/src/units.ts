@@ -61,8 +61,12 @@ export function describeQty(item: Pick<Item, 'units'>, baseQty: number, lang: 'e
  * choice whose unit was since removed) the first unit. Read here, never written back, so items
  * saved before there was a default need no change in the database.
  */
-export function defaultUnitOf(item: Pick<Item, 'units'> & { defaultUnit?: string }): ItemUnit {
-  return (item.defaultUnit ? findUnit(item, item.defaultUnit) : undefined) ?? baseUnit(item);
+export function defaultUnitOf<U extends { code: string } = ItemUnit>(item: { units: U[]; defaultUnit?: string }): U {
+  const k = item.defaultUnit ? unitKey(item.defaultUnit) : '';
+  const chosen = k ? item.units.find((u) => unitKey(u.code) === k) : undefined;
+  const first = item.units[0];
+  if (!first) throw new Error('An item needs at least its base unit');
+  return chosen ?? first;
 }
 
 /** The item's units with the default one first and the rest in their own order. */
@@ -104,6 +108,10 @@ export function orderedUnits(item: Pick<Item, 'units'> & { defaultUnit?: string;
 /**
  * The units with the ones sold most first (`sold`: bill lines per unit code, lately), the rest in
  * the item's own order (orderedUnits). With nothing sold yet, simply orderedUnits.
+ *
+ * A selling unit the shop chose (`sellUnit`) always comes first, whatever sold (2026-12-21): "SVT
+ * 1kg" is counted in boxes and sold by the piece, so Piece leads billing's chips even when more
+ * boxes went lately. The other units follow by sales.
  */
 export function unitsBySales(
   item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string; unitOrder?: string[] },
@@ -111,8 +119,32 @@ export function unitsBySales(
 ): ItemUnit[] {
   const base = orderedUnits(item);
   const n = (u: ItemUnit) => sold[u.code] ?? 0;
+  const chosen = item.sellUnit ? findUnit(item, item.sellUnit) : undefined;
   // Stable: units sold equally stay in the item's order.
-  return [...base].sort((a, b) => n(b) - n(a));
+  const rest = base.filter((u) => u !== chosen).sort((a, b) => n(b) - n(a));
+  return chosen ? [chosen, ...rest] : rest;
+}
+
+/**
+ * What billing's search offers of an item (2026-12-21): its units in order (unitsBySales) and the one
+ * a pick fills the line with: the selling unit the shop chose, else the one sold most lately, else
+ * the default. A unit kept for reference (`hideInBilling`) is left out, except the one a scan or a
+ * unit's other name matched (`matched`). With every unit hidden the selling unit still goes, so the
+ * item can always be billed; a hidden selling unit gives way to the first unit shown.
+ */
+export function unitsForBilling(
+  item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string; unitOrder?: string[] },
+  sold: Record<string, number> = {},
+  matched?: string,
+): { units: ItemUnit[]; sell: ItemUnit } {
+  const all = unitsBySales(item, sold);
+  const chosen = item.sellUnit ? findUnit(item, item.sellUnit) : undefined;
+  const first = all[0];
+  const top = chosen ?? (first && (sold[first.code] ?? 0) > 0 ? first : sellUnitOf(item));
+  const m = matched ? unitKey(matched) : '';
+  const shown = all.filter((u) => !u.hideInBilling || (m !== '' && unitKey(u.code) === m));
+  const units = shown.length ? shown : [top];
+  return { units, sell: units.includes(top) ? top : units[0]! };
 }
 
 /** The item's units with the selling one first and the rest in the order the shop set (orderedUnits). */

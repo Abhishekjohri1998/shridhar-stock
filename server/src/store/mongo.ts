@@ -52,6 +52,8 @@ const unitSchema = new Schema(
     cost: { type: Number, required: false },
     // The barcodes on this unit. Looked up through the cached item list, so no index is needed.
     barcodes: { type: [String], required: false, default: undefined },
+    // Kept for reference, left out of billing's suggestions (2026-12-21).
+    hideInBilling: { type: Boolean, required: false },
   },
   { _id: false },
 );

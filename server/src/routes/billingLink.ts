@@ -16,11 +16,9 @@ import {
   priceFor,
   rateRange,
   retiredRoleMessage,
-  sellUnitOf,
-  unitsSellFirst,
   unitRate1,
   matchTier,
-  unitsBySales,
+  unitsForBilling,
   categoryMatches,
 } from '@stock/core';
 import { issueToken, publicPerson, renewablePerson } from '../auth';
@@ -97,21 +95,21 @@ billingLinkRoutes.get(
 );
 
 /**
- * An item as billing sees it: names, units with their rates, never the cost. The unit sold most
- * lately comes first and is the one a pick fills the line with (build 100); with nothing sold yet,
- * the selling unit, then the shop's own order.
+ * An item as billing sees it: names, units with their rates. A selling unit the shop chose comes
+ * first and is the one a pick fills the line with (2026-12-21); else the unit sold most lately
+ * (build 100); with nothing sold yet, the default unit, then the shop's own order. Units kept for
+ * reference only stay out, except the one a scan matched (unitsForBilling).
  */
 function linkItem(i: Item, matchedUnit?: string, rank?: SalesRank | null) {
   const sold = rank?.units.get(i.id) ?? {};
-  const units = unitsBySales(i, sold);
-  const top = units[0] && (sold[units[0].code] ?? 0) > 0 ? units[0] : null;
+  const { units, sell } = unitsForBilling(i, sold, matchedUnit);
   return {
     id: i.id,
     nameEn: i.nameEn,
     nameKn: i.nameKn,
     // The item's group (2026-12-13), so billing can say why a group search listed it.
     ...(i.category ? { category: i.category } : {}),
-    sellUnit: (top ?? sellUnitOf(i)).code,
+    sellUnit: sell.code,
     units: units.map((u) => ({
       code: u.code,
       label: u.label,

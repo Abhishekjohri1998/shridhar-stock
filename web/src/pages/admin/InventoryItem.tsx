@@ -513,6 +513,19 @@ function ItemDetails({
                   {!readOnly && <Suggestion v={costHints.suggest[i]} rate={costHints.rate[i]} base={base} from={unitName(costHints.from[i])} onUse={(v) => setUnit(i, { cost: String(v) })} />}
                 </label>
               </div>
+              {/* A unit kept for reference only stays out of billing's suggestions (2026-12-21). */}
+              <label className="check" data-testid="unit-show-in-billing">
+                <input type="checkbox" checked={!u.hideInBilling} disabled={readOnly} onChange={(e) => setUnit(i, { hideInBilling: !e.target.checked })} />
+                <span>
+                  {bi('Show in billing', 'ಬಿಲ್ಲಿಂಗ್‌ನಲ್ಲಿ ತೋರಿಸಿ')}
+                  {u.hideInBilling && (
+                    <span className="muted">
+                      {' · '}
+                      {bi('kept for reference; a scan of its barcode still bills it', 'ಉಲ್ಲೇಖಕ್ಕೆ ಮಾತ್ರ; ಇದರ ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿದರೆ ಬಿಲ್ ಆಗುತ್ತದೆ')}
+                    </span>
+                  )}
+                </span>
+              </label>
               <div className="muted mb-4" data-tour={i === 0 ? 'item-slabs' : undefined}>
                 <b>{bi('Price by quantity', 'ಪ್ರಮಾಣದ ಪ್ರಕಾರ ಬೆಲೆ')}</b>
                 {' · '}

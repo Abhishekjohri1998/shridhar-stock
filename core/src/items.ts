@@ -90,6 +90,8 @@ export function checkItem(input: ItemInput): Checked<ItemInput> {
       ...(max != null ? { max: round4(max) } : {}),
       ...(cost != null ? { cost: round4(cost) } : {}),
       ...(barcodes.length ? { barcodes } : {}),
+      // Only a real true hides a unit from billing; anything else leaves it shown.
+      ...(u.hideInBilling === true ? { hideInBilling: true } : {}),
     });
   }
 

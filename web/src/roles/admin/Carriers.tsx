@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { deliveryRows, formatRate, formatRupees, pickName, round2, type Carrier, type CarrierLoad, type CarrierTrip, type DeliveryChecklist, type Item, type Supplier } from '@stock/core';
+import { deliveryRows, formatRate, formatRupees, goodsShareText, pickName, round2, type Carrier, type CarrierLoad, type CarrierTrip, type DeliveryChecklist, type Item, type Supplier } from '@stock/core';
 import { api, http } from '../../lib/api';
 import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
 import { Empty, Loading, Money, Select, Table, useBi } from '../../components/ui';
 import { useItemSearch } from './Buying';
+import { ShareButtons } from '../../components/ShareButtons';
 
 /** Today in India, YYYY-MM-DD. */
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -40,6 +41,15 @@ export function CarriersPage() {
     setVersion((v) => v + 1);
   };
   const supName = (id?: string) => (id ? (value.sups.find((s) => s.id === id)?.name ?? id) : '');
+  /** Where a trip's goods are picked up: the supplier, with their address when saved. */
+  const supFrom = (id?: string) => {
+    const s = id ? value.sups.find((x) => x.id === id) : undefined;
+    return s ? s.name + (s.address?.trim() ? ', ' + s.address.trim() : '') : supName(id);
+  };
+  const unitWord = (itemId: string, code: string) => {
+    const u = value.items.get(itemId)?.units.find((x) => x.code === code);
+    return (u && ((lang === 'kn' && u.labelKn) || u.code)) || code;
+  };
   return (
     <>
       <h1 className="title">{bi('Carriers', 'ಸಾಗಣೆದಾರರು')}</h1>
@@ -99,6 +109,28 @@ export function CarriersPage() {
                       )}
                     </span>
                     <Money v={t.charge} />
+                    {t.lines.length > 0 && (
+                      // The trip's goods for the carrier, on WhatsApp or copied (2026-12-21).
+                      <ShareButtons
+                        testId="trip-share"
+                        phone={c.phone}
+                        to={c.name}
+                        text={() =>
+                          goodsShareText(
+                            {
+                              date: t.date,
+                              ...(c.vehicleNo ? { vehicleNo: c.vehicleNo } : {}),
+                              lines: t.lines.map((l) => {
+                                const it = value.items.get(l.itemId);
+                                const from = supFrom(t.supplierId);
+                                return { name: it ? pickName(it.nameEn, it.nameKn, lang) : l.itemId, qty: l.qty, unit: unitWord(l.itemId, l.unit), ...(from ? { from } : {}) };
+                              }),
+                            },
+                            bi,
+                          )
+                        }
+                      />
+                    )}
                     {t.poId ? (
                       <span className="pill ok">{bi('in order', 'ಆರ್ಡರ್‌ನಲ್ಲಿ')} #{t.poId.replace(/^po_/, '')}</span>
                     ) : (

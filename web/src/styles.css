@@ -1001,3 +1001,5 @@ img, svg.ink { max-width: 100%; }
 /* A status chip that opens something (Bills -> To digitise, 2026-12-13). */
 .link-btn { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
 .link-btn:hover .status, .link-btn:focus-visible .status { outline: 2px solid var(--line-strong, #ccc); outline-offset: 1px; }
+/* WhatsApp and Copy beside an order or a load (2026-12-21). */
+.share-btns { display: inline-flex; flex-wrap: wrap; gap: var(--gap); align-items: center; }

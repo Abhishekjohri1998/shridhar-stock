@@ -5,6 +5,7 @@
  */
 import { round2, round4 } from './money';
 import type { Item, ItemUnit } from './types';
+import { defaultUnitOf, unitKey } from './units';
 
 // ------------------------------------------------------------------ carriers
 
@@ -55,6 +56,28 @@ export function costFromTotal(total: string, qty: string): string | null {
   const q = Number(qty);
   if (total.trim() === '' || !Number.isFinite(t) || t < 0 || !Number.isFinite(q) || q <= 0) return null;
   return String(Math.round((t / q) * 10000) / 10000);
+}
+
+/**
+ * An order line in the item's default unit, for the note under it (2026-12-21): 5 Bag of sugar
+ * (Bag = 50000 gm) with Kg (1000 gm) the default is 250 Kg, and ₹2770 a Bag is ₹55.4 a Kg. Null
+ * when the line is already in the default unit, or its unit or quantity is not known.
+ */
+export function inDefaultUnit<U extends { code: string; perBase: number }>(
+  item: { units: U[]; defaultUnit?: string },
+  unit: string,
+  qty: number,
+  cost?: number,
+): { qty: number; unit: U; cost: number | null } | null {
+  if (!item.units.length || !(qty > 0)) return null;
+  const d = defaultUnitOf(item);
+  const u = item.units.find((x) => unitKey(x.code) === unitKey(unit));
+  if (!u || u === d || !(u.perBase > 0) || !(d.perBase > 0)) return null;
+  return {
+    qty: Math.round(((qty * u.perBase) / d.perBase) * 1000) / 1000,
+    unit: d,
+    cost: cost != null && cost > 0 ? round4((cost * d.perBase) / u.perBase) : null,
+  };
 }
 
 /** The line's total as it shows when nobody typed one: quantity x cost, or blank. */
