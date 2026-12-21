@@ -80,6 +80,24 @@ export function inDefaultUnit<U extends { code: string; perBase: number }>(
   };
 }
 
+/**
+ * An order line in the unit the item is SOLD in (2026-12-21, the shop's asking: "how much it costs
+ * me for the default selling unit, not the stock unit"): 2 Box of Baba (a Box is 80 Pkt) at ₹20000
+ * a Box is 160 Pkt at ₹250 a Pkt. The selling unit is the item's `sellUnit`, else its default unit.
+ * Null when the line is already in that unit, or its unit or quantity is not known.
+ */
+export function inSellUnit<U extends { code: string; perBase: number }>(
+  item: { units: U[]; defaultUnit?: string; sellUnit?: string },
+  unit: string,
+  qty: number,
+  cost?: number,
+): { qty: number; unit: U; cost: number | null } | null {
+  if (!item.units.length) return null;
+  const k = item.sellUnit ? unitKey(item.sellUnit) : '';
+  const sell = k ? item.units.find((x) => unitKey(x.code) === k) : undefined;
+  return inDefaultUnit({ units: item.units, defaultUnit: (sell ?? defaultUnitOf(item)).code }, unit, qty, cost);
+}
+
 /** The line's total as it shows when nobody typed one: quantity x cost, or blank. */
 export function lineTotal(l: { qty: string; cost: string; total?: string }): string {
   if (l.total != null) return l.total;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CHECK_CONDITIONS, costFromTotal, lineTotal, describeQty, formatRate, formatRupees, inDefaultUnit, landedUnitCost, orderShareText, pickName, poBill, poProgress, poStage, receivedQty, splitCharge, type Carrier, type CarrierTrip, type CheckCondition, type DeliveryMode, type Item, type SupplierContact, type ItemSupplierRow, type Location, type PurchaseOrder, type Refill, type Supplier } from '@stock/core';
+import { CHECK_CONDITIONS, costFromTotal, lineTotal, describeQty, formatRate, formatRupees, inSellUnit, landedUnitCost, orderShareText, pickName, poBill, poProgress, poStage, receivedQty, splitCharge, type Carrier, type CarrierTrip, type CheckCondition, type DeliveryMode, type Item, type SupplierContact, type ItemSupplierRow, type Location, type PurchaseOrder, type Refill, type Supplier } from '@stock/core';
 import { api, http } from '../../lib/api';
 import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
@@ -1005,9 +1005,9 @@ function NewOrder({
             </button>
           </div>
           {(() => {
-            // The line in the item's default unit (2026-12-21): 5 Bag of sugar = 250 Kg · ₹55.40 per Kg.
-            // Nothing when the line is already in the default unit.
-            const d = it ? inDefaultUnit(it, l.unit, Number(l.qty) || 0, Number(l.cost) || 0) : null;
+            // What it costs in the unit the item is SOLD in (the shop's asking, 2026-12-21), not the
+            // stock unit: 2 Box of Baba = 160 Pkt · ₹250 per Pkt. Nothing when ordered in that unit.
+            const d = it ? inSellUnit(it, l.unit, Number(l.qty) || 0, Number(l.cost) || 0) : null;
             if (!d) return null;
             const word = (lang === 'kn' && d.unit.labelKn) || d.unit.label || d.unit.code;
             return (

@@ -1405,6 +1405,14 @@ async function ledger() {
   check('order line: no cost, no rate', C.inDefaultUnit(sugar, 'Bag', 2).cost === null && C.inDefaultUnit(sugar, 'Bag', 2, 0).cost === null);
   check('order line: no default chosen reads the first unit', C.inDefaultUnit({ units: sugar.units }, 'Bag', 5, 2770).qty === 250000 && C.inDefaultUnit({ units: sugar.units }, 'Bag', 5, 2770).cost === 0.0554);
   check('order line: an unknown unit or no quantity says nothing', C.inDefaultUnit(sugar, 'Crate', 5) === null && C.inDefaultUnit(sugar, 'Bag', 0) === null);
+  // ... in the unit it is SOLD in, not the stock unit (the shop's asking).
+  const baba = { defaultUnit: 'Box', sellUnit: 'Pkt', units: [unit('Pkt', 1, 265), unit('Kat', 3, 789), unit('Box', 80, 23500)] };
+  const b = C.inSellUnit(baba, 'Box', 2, 20000);
+  check('order line: 2 Box of Baba is 160 Pkt at ₹250 a Pkt, not the stock unit', b && b.qty === 160 && b.unit.code === 'Pkt' && b.cost === 250, JSON.stringify(b));
+  check('order line: ordered in the selling unit says nothing', C.inSellUnit(baba, 'pkt', 10, 250) === null);
+  check('order line: a Kat is 3 Pkt', C.inSellUnit(baba, 'Kat', 1, 750).qty === 3 && C.inSellUnit(baba, 'Kat', 1, 750).cost === 250);
+  check('order line: no selling unit set: the default unit', C.inSellUnit({ defaultUnit: 'Kg', units: sugar.units }, 'Bag', 5, 2770).unit.code === 'Kg');
+  check('order line: a selling unit that is gone: the default unit', C.inSellUnit({ ...sugar, sellUnit: 'Tin' }, 'Bag', 5, 2770).unit.code === 'Kg');
 
   // WhatsApp and the shared text.
   check('WhatsApp number: ten digits get 91', C.waPhone('98860 12345') === '919886012345' && C.waPhone('+91 98860-12345') === '919886012345' && C.waPhone('098860 12345') === '919886012345');
@@ -1429,7 +1437,7 @@ async function ledger() {
   check('the order card shares the order', /<ShareButtons\s+testId="order-share"/.test(read('roles', 'admin', 'Buying.tsx')) && /orderShareText\(/.test(read('roles', 'admin', 'Buying.tsx')));
   check('carrier trips and loads share their goods', /goodsShareText\(/.test(read('roles', 'admin', 'Carriers.tsx')) && /goodsShareText\(/.test(read('roles', 'admin', 'Arrivals.tsx')));
   check('the app opens whatsapp:// in place, a browser wa.me in a new tab', /whatsappUrl\(phone, text, app\)/.test(read('lib', 'share.ts')) && /const app = inApp\(\)/.test(read('lib', 'share.ts')));
-  check('the order line shows the default unit', /inDefaultUnit\(it, l\.unit/.test(read('roles', 'admin', 'Buying.tsx')) && !/bi\('each', 'ಒಂದಕ್ಕೆ'\)/.test(read('roles', 'admin', 'Buying.tsx')));
+  check('the order line shows the selling unit', /inSellUnit\(it, l\.unit/.test(read('roles', 'admin', 'Buying.tsx')) && !/bi\('each', 'ಒಂದಕ್ಕೆ'\)/.test(read('roles', 'admin', 'Buying.tsx')));
   check('the item editor has "Show in billing" per unit', /hideInBilling: !e\.target\.checked/.test(read('pages', 'admin', 'InventoryItem.tsx')) && read('pages', 'admin', 'InventoryItem.tsx').includes("bi('Show in billing', 'ಬಿಲ್ಲಿಂಗ್‌ನಲ್ಲಿ ತೋರಿಸಿ')"));
 }
 

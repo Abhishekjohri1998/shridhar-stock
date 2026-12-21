@@ -84,6 +84,9 @@ waits for the client's explicit yes. That covers:
   `web/src/lib/base.ts`: `BASE` from the opening address, `apiUrl` for every fetch/EventSource (no
   `'/api` literal: unittest checks), `pageUrl` for customer links, the router's `basename`, and
   `keepInsideBase` pulls the billing app's root `pushState` paths back into the folder.
+- **2026-12-21, order cost in the selling unit:** a purchase order line says what it costs in the
+  unit the item is SOLD in (`inSellUnit` in `core/src/purchasing.ts`: the item's `sellUnit`, else its
+  default unit), not the stock unit: 2 Box of Baba = 160 Pkt · ₹250 per Pkt.
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.
