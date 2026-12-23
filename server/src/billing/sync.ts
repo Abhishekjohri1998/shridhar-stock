@@ -348,7 +348,7 @@ export async function syncOnce(repo: InvRepo, billing: BillingClient, limitOrOpt
     }
     if (!before) result.newBills++;
     // A bill saved from a live draft takes the draft's place, with the ticks made on it.
-    const draft = b.draftId && !before ? takeDraft(b.draftId) : undefined;
+    const draft = b.draftId && !before ? takeDraft(b.draftId, b.no) : undefined;
     // Each line finds its draft line by billing's line id (the draft's key), else by position.
     const drafted = (l: BillingBill['lines'][number], i: number) =>
       before || !draft ? undefined : l.itemId ? draft.lines.find((d) => d.key === l.itemId) : draft.lines[i];

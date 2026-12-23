@@ -10,7 +10,7 @@ const http = require('node:http');
 const { spawn, execSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const out = path.join(root, '.test-build');
+const out = path.join(root, '.test-build-link');
 execSync('npx tsc -p server/tsconfig.json --outDir ' + JSON.stringify(out), { cwd: root, stdio: 'inherit' });
 
 let failed = 0;
@@ -235,7 +235,7 @@ async function main() {
   await new Promise((r) => fake.listen(0, r));
   const billingUrl = 'http://localhost:' + fake.address().port;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stock-link-'));
-  const port = 4600 + Math.floor(Math.random() * 300);
+  const port = 6260 + Math.floor(Math.random() * 30);
   const base = 'http://localhost:' + port;
   const proc = spawn(process.execPath, [path.join(out, 'index.js')], {
     env: { ...process.env, MONGO_URI: '', DEMO: '', PORT: String(port), DATA_DIR: dir, JWT_SECRET: 'linktest', SEED_ADMIN_PHONE: '9000000001', SEED_ADMIN_PIN: '4821', BILLING_URL: billingUrl, BILLING_PIN: PIN, BILLING_EVERY_MS: '600000', BILLING_BUSY_MS: '600000', LINK_KEY: 'link-test-key' },
@@ -417,6 +417,23 @@ async function main() {
     eq('the unit billing names wins over guessing by the rate', b4.lines[0].unit, 'pc');
     eq('billing\'s given turns fetched on', b4.lines[1].fetched, true);
     check('the draft is gone from the worker screen', !(await call('/worker/bills')).body.some((b) => b.draftId === 'd_1'));
+
+    // The worker sees open bills only; one they were half way through fetching stays till it is done.
+    const nos = async () => (await call('/worker/bills')).body.filter((b) => b.no).map((b) => b.no);
+    check('a saved bill leaves the worker screen', !(await nos()).includes(3), JSON.stringify(await nos()));
+    await link('/draft', { draftId: 'd_half', customerName: 'Half', lines: draftLines.map((l) => ({ ...l, key: 'h' + l.key })) });
+    eq('one of its two lines is fetched', (await call('/worker/drafts/d_half/lines/0/fetched', { fetched: true })).status, 200);
+    billing.bills.push({ no: 40, draftId: 'd_half', at: new Date().toISOString(), total: 156, paid: 156, balance: 0, lines: [
+      { itemId: 'hk1', nameEn: 'Parle-G', nameKn: '', qty: 1, unit: 'pc', rate: 110, stockItemId: parle.id },
+      { itemId: 'hk2', nameEn: 'Sugar', nameKn: 'ಸಕ್ಕರೆ', qty: 1, rate: 46 },
+    ] });
+    await call('/admin/link/sync', {});
+    const half = (await call('/worker/bills')).body.find((b) => b.no === 40);
+    check('saved half fetched: it stays, by its number, with its tick', half && half.lines[0].fetched === true && !half.lines[1].fetched, JSON.stringify(half));
+    eq('the rest is fetched', (await call('/worker/bills/40/lines/1/fetched', { fetched: true })).status, 200);
+    check('finished: it shows done for a moment longer', (await nos()).includes(40));
+    billing.bills = billing.bills.filter((b) => b.no !== 40);
+    billing.given = billing.given.filter((g) => g.no !== 40);
 
     // A saved bill whose lines come in another order: ticks follow billing's line id, not the position.
     await link('/draft', { draftId: 'd_2', lines: [{ key: 'kA', nameEn: 'Sugar', qty: 1, rate: 46 }, { key: 'kB', nameEn: 'Parle-G', qty: 1, rate: 5 }] });

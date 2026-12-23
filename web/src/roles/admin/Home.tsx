@@ -37,7 +37,7 @@ export function AdminHome() {
   const { lang, me } = useSession();
   // Re-read on a change, but not more than once every 2 s while the counter is busy.
   const live = useSettled(useLive('bills', 'stock', 'transfers', 'pos', 'link', 'low'), 2000);
-  const { value: s, error } = useLoad(() => http.get<HomeData>('/admin/home'), [live]);
+  const { value: s, error } = useLoad(() => http.get<HomeData>('/admin/home'), [live], 'home');
   const [watch, setWatch] = useState(false);
   if (error) return <div className="msg err">{error}</div>;
   if (!s) return <Loading />;
@@ -118,7 +118,7 @@ function ExpiringSoon() {
   const { value } = useLoad(async () => {
     const [lots, items] = await Promise.all([http.get<ExpiringLot[]>('/admin/expiring?days=15'), api.items(true)]);
     return { lots, items: new Map(items.map((i) => [i.id, i])) };
-  }, [live]);
+  }, [live], 'home.expiring');
   if (!value || value.lots.length === 0) return null;
   const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   return (

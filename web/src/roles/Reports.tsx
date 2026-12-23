@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { formatRate, formatRupees, pickName } from '@stock/core';
 import { download, http } from '../lib/api';
-import { useLive } from '../lib/live';
+import { useLive, useSettled } from '../lib/live';
 import { useLoad, useSession } from '../lib/session';
+import { Paged } from '../components/More';
 import { Empty, Loading, Money, Tabs, useBi, when, Table } from '../components/ui';
 
 interface Report {
@@ -35,8 +36,9 @@ export function ReportsPage() {
   const [from, setFrom] = useState(day(29));
   const [to, setTo] = useState(day(0));
   const [tab, setTab] = useState<'sales' | 'value' | 'movers' | 'prices' | 'trips'>('sales');
-  const live = useLive('bills', 'stock', 'items');
-  const { value: r, error } = useLoad(() => http.get<Report>('/reports?from=' + from + '&to=' + to), [from, to, live]);
+  // At a busy counter bills change every few seconds: read again at most once in five.
+  const live = useSettled(useLive('bills', 'stock', 'items'), 5000);
+  const { value: r, error } = useLoad(() => http.get<Report>('/reports?from=' + from + '&to=' + to), [from, to, live], 'reports.' + from + '.' + to);
   const nm = (x: { name: string; nameKn: string }) => pickName(x.name, x.nameKn, lang);
   const csv = (kind: string) => download('/reports/' + kind + '.csv?from=' + from + '&to=' + to, kind + '-' + from + '-' + to + '.csv');
   const quick = (d: number) => {
@@ -107,6 +109,7 @@ export function ReportsPage() {
           {r.sales.rows.length === 0 ? (
             <Empty>{bi('No linked sales in this period.', 'ಈ ಅವಧಿಯಲ್ಲಿ ಮಾರಾಟ ಇಲ್ಲ.')}</Empty>
           ) : (
+            <Paged items={r.sales.rows} step={60} k={from + to}>{(page) => (
             <div className="scroll">
               <Table className="list">
                 <thead>
@@ -119,7 +122,7 @@ export function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {r.sales.rows.map((x) => (
+                  {page.map((x) => (
                     <tr key={x.itemId}>
                       <td className="name">{nm(x)}</td>
                       <td className="num">{x.baseQty}</td>
@@ -131,6 +134,7 @@ export function ReportsPage() {
                 </tbody>
               </Table>
             </div>
+            )}</Paged>
           )}
         </>
       )}
@@ -234,9 +238,10 @@ export function ReportsPage() {
           {r.outOfRange.length === 0 ? (
             <Empty>{bi('Every line was billed within range.', 'ಎಲ್ಲ ಸಾಲುಗಳು ಮಿತಿಯೊಳಗಿವೆ.')}</Empty>
           ) : (
+            <Paged items={r.outOfRange} step={40} k={from + to}>{(page) => (
             <Table className="list">
               <tbody>
-                {r.outOfRange.map((x, i) => (
+                {page.map((x, i) => (
                   <tr key={i}>
                     <td>
                       <div className="name">{x.name}</div>
@@ -259,6 +264,7 @@ export function ReportsPage() {
                 ))}
               </tbody>
             </Table>
+            )}</Paged>
           )}
         </>
       )}

@@ -18,7 +18,7 @@
     "unittest": "node scripts/unittest.js",
     "schematest": "node scripts/schematest.js",
     "apitest": "node scripts/apitest.js",
-    "test": "npm run typecheck && npm run unittest && npm run schematest && npm run apitest && npm run roletest && npm run linktest && npm run billinglinktest && npm run livetest && npm run deliverytest && npm run tourtest && npm run purchasingtest && npm run backuptest",
+    "test": "npm run typecheck && node scripts/testall.js",
     "roletest": "node scripts/roletest.js",
     "demo": "bash scripts/demo.sh",
     "linktest": "node scripts/linktest.js",

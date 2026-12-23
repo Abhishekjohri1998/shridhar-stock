@@ -12,6 +12,9 @@ let last: SyncResult | null = null;
 let lastChangeAt = 0;
 /** When the last full read (the latest 30, for cancels and edits) was made. */
 let lastFullAt = 0;
+/** What was last written about the link, and when: said again only when it changes or a minute on. */
+let said = { what: '', at: 0 };
+const SAY_EVERY_MS = 60_000;
 /** A full read this often; between them only new bills are asked for. */
 export const FULL_EVERY_MS = 2 * 60_000;
 /** Whether billing answers the light list: unknown until the first bills come back. */
@@ -77,16 +80,20 @@ export function syncNow(force = false): Promise<SyncResult | null> {
         forgetSalesRank();
         emit('bills');
       }
-      emit('link', { roles: [] });
       const [newest] = await repo.listDocs<{ id: string; no: number }>('bills', { sort: { no: -1 }, limit: 1, fields: ['no'] });
-      await recordLink(repo, true, {
-        lastBillNo: newest?.no ?? 0,
-        message: r.newBills ? r.newBills + ' new bills read' : 'Up to date',
-      });
+      const detail = { lastBillNo: newest?.no ?? 0, message: r.newBills ? r.newBills + ' new bills read' : 'Up to date' };
+      const what = JSON.stringify(detail);
+      // Every 3 seconds the link is still fine: written, and Home told, only when that is news.
+      if (force || said.what !== what || Date.now() - said.at >= SAY_EVERY_MS) {
+        await recordLink(repo, true, detail);
+        said = { what, at: Date.now() };
+        emit('link', { roles: [] });
+      }
       return r;
     })
     .catch(async (err: Error) => {
       console.error('[billing] sync failed:', err.message);
+      said = { what: '', at: 0 };
       await recordLink(repo, false, { message: err.message }).catch(() => undefined);
       return null;
     })

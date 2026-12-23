@@ -6,6 +6,7 @@ import { itemName, placeName, qtyText, useCatalog } from '../../lib/catalog';
 import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
 import { statusWord } from '../../lib/words';
+import { MoreRows, usePages } from '../../components/More';
 import { Empty, InkView, Loading, Status, useBi, when, Table, Select } from '../../components/ui';
 
 /**
@@ -59,7 +60,7 @@ export function RefillPage() {
   const live = useLive('stock', 'items', 'transfers');
   const { items, locs } = useCatalog(version);
   const { value, error } = useLoad(async () => {
-    const [refill, transfers] = await Promise.all([http.get<Refill>('/admin/refill'), http.get<Transfer[]>('/admin/transfers')]);
+    const [refill, transfers] = await Promise.all([http.get<Refill>('/admin/refill'), http.get<Transfer[]>('/admin/transfers?open=1')]);
     return { refill, transfers };
   }, [version, live]);
   // What the admin changed: quantity per godown per item, and lines taken off.
@@ -192,9 +193,11 @@ export function TransfersPage() {
   const [version, setVersion] = useState(0);
   const live = useLive('transfers', 'items');
   const { items, locs } = useCatalog(version);
-  const { value, error } = useLoad(() => http.get<Transfer[]>('/admin/transfers'), [version, live]);
   const [making, setMaking] = useState(false);
   const [filter, setFilter] = useState<'open' | 'all'>('open');
+  const pages = usePages(filter, 20);
+  const query = '/admin/transfers?limit=' + pages.ask + (filter === 'open' ? '&open=1' : '');
+  const { value, error } = useLoad(() => http.get<Transfer[]>(query), [version, live, query], query);
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
   if (error) return <div className="msg err">{error}</div>;
@@ -210,7 +213,8 @@ export function TransfersPage() {
       setErr((e as Error).message);
     }
   };
-  const shown = value.filter((t) => filter === 'all' || t.status === 'requested' || t.status === 'sent');
+  // Filtered here too: while the other list is on its way, the last one is still in hand.
+  const shown = pages.cut(value.filter((t) => filter === 'all' || t.status === 'requested' || t.status === 'sent'));
   return (
     <>
       <h1 className="title">{bi('Transfers between places', 'ಸ್ಥಳಗಳ ನಡುವೆ ಸಾಗಣೆ')}</h1>
@@ -247,6 +251,7 @@ export function TransfersPage() {
       {shown.map((t) => (
         <TransferCard key={t.id} t={t} items={items} locs={locs} act={act} bi={bi} lang={lang} />
       ))}
+      <MoreRows {...pages.more(value)} />
     </>
   );
 }

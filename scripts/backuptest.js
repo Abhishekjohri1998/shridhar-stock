@@ -11,7 +11,7 @@ const os = require('node:os');
 const { spawn, execSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const out = path.join(root, '.test-build');
+const out = path.join(root, '.test-build-backup');
 execSync('npx tsc -p server/tsconfig.json --outDir ' + JSON.stringify(out), { cwd: root, stdio: 'inherit' });
 const { BACKUP_COLLECTIONS } = require(path.join(out, 'store', 'types.js'));
 
@@ -54,7 +54,7 @@ const stop = (p) => new Promise((r) => (p.exitCode != null ? r() : (p.once('exit
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stock-backup-'));
-  const port = 5300 + Math.floor(Math.random() * 300);
+  const port = 6140 + Math.floor(Math.random() * 30);
   const base = 'http://localhost:' + port;
   let proc = start(dir, port);
   try {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { MoreRows, usePages } from '../../components/More';
 import {
   ADJUST_REASONS,
   cleanBarcode,
@@ -82,7 +83,7 @@ export function InventoryItemPage({ readOnly = false }: { readOnly?: boolean }) 
   const [tab, setTab] = useState<Tab>('stock');
   const live = useLive('stock', 'items');
   const { value, error, reload } = useLoad(async () => {
-    const none = { info: null as StockInfo | null, suppliers: [] as ItemSupplierRow[] };
+    const none = { info: null as StockInfo | null, suppliers: [] as ItemSupplierRow[], autoSell: undefined as string | undefined };
     const [locs, item, stock, cats, sups, about, racks] = await Promise.all([
       api.locations(),
       id ? api.item(id) : Promise.resolve(null),
@@ -137,7 +138,7 @@ export function InventoryItemPage({ readOnly = false }: { readOnly?: boolean }) 
       </div>
       </div>
       {tab === 'details' ? (
-        <ItemDetails item={item} locs={locs} cats={cats} racks={racks} sups={sups} found={about.suppliers} readOnly={readOnly} onSaved={reload} stockTotal={total} />
+        <ItemDetails item={item} locs={locs} cats={cats} racks={racks} sups={sups} found={about.suppliers} autoSell={about.autoSell} readOnly={readOnly} onSaved={reload} stockTotal={total} />
       ) : (
         <>
           {about.info && <StockSummary item={item} locs={locs} stock={stock} info={about.info} sups={sups} />}
@@ -176,6 +177,7 @@ function ItemDetails({
   racks = {},
   sups,
   found,
+  autoSell,
   readOnly = false,
   onSaved,
 }: {
@@ -188,6 +190,8 @@ function ItemDetails({
   sups: Supplier[];
   /** This item's suppliers as the server sees them: added by hand, or from purchase orders. */
   found: ItemSupplierRow[];
+  /** The unit billing fills in while no selling unit is chosen: what sold most lately. */
+  autoSell?: string;
   readOnly?: boolean;
   onSaved?: () => void;
   /** The item's stock in all places, in base units, for the note when a pack size changes. */
@@ -297,6 +301,8 @@ function ItemDetails({
 
   const base = form.units[0]?.code || '';
   const unitChoices = form.units.filter((u) => u.code.trim());
+  const auto = autoSell ? unitChoices.find((u) => u.code === autoSell) : undefined;
+  const autoWord = auto ? (lang === 'kn' && auto.labelKn) || auto.label || auto.code : '';
   // Transliterate one name box from the other (same sound, other script). Asks before replacing text.
   const fillName = (key: 'nameEn' | 'nameKn', value: string) => {
     if (!value.trim()) return;
@@ -429,7 +435,8 @@ function ItemDetails({
               onChange={(sellUnit) => set({ sellUnit })}
               aria-label={bi('Sell in', 'ಮಾರುವ ಘಟಕ')}
               options={[
-                { value: '', label: bi('Same as counting', 'ಎಣಿಸುವ ಘಟಕವೇ') },
+                // What billing really does with none chosen (2026-12-23): the unit sold most lately.
+                { value: '', label: autoWord ? bi('Automatic: sold most, now ', 'ತಾನಾಗಿ: ಹೆಚ್ಚು ಮಾರಾಟ, ಈಗ ') + autoWord : bi('Automatic: what sells most', 'ತಾನಾಗಿ: ಹೆಚ್ಚು ಮಾರಾಟವಾಗುವುದು') },
                 ...unitChoices.map((u) => ({ value: u.code, label: (lang === 'kn' && u.labelKn) || u.label || u.code })),
               ]}
             />
@@ -438,8 +445,8 @@ function ItemDetails({
           </>)}
           <p className="muted">
             {bi(
-              'Stock is shown in the counting unit, and counting, moving and buying start with it. Billing starts with the selling unit: rice counted in bags and sold by the kg.',
-              'ಸ್ಟಾಕ್ ಎಣಿಸುವ ಘಟಕದಲ್ಲಿ ಕಾಣುತ್ತದೆ; ಎಣಿಕೆ, ಸಾಗಣೆ, ಖರೀದಿ ಇದರಿಂದ ಶುರು. ಬಿಲ್ ಮಾರುವ ಘಟಕದಿಂದ ಶುರು: ಅಕ್ಕಿ ಚೀಲದಲ್ಲಿ ಎಣಿಕೆ, ಕೆಜಿಯಲ್ಲಿ ಮಾರಾಟ.',
+              'Stock is shown in the counting unit, and counting, moving and buying start with it. Billing starts with the selling unit, shown in yellow there: rice counted in bags and sold by the kg.',
+              'ಸ್ಟಾಕ್ ಎಣಿಸುವ ಘಟಕದಲ್ಲಿ ಕಾಣುತ್ತದೆ; ಎಣಿಕೆ, ಸಾಗಣೆ, ಖರೀದಿ ಇದರಿಂದ ಶುರು. ಬಿಲ್ ಮಾರುವ ಘಟಕದಿಂದ ಶುರು, ಅಲ್ಲಿ ಹಳದಿ ಬಣ್ಣ: ಅಕ್ಕಿ ಚೀಲದಲ್ಲಿ ಎಣಿಕೆ, ಕೆಜಿಯಲ್ಲಿ ಮಾರಾಟ.',
             )}
           </p>
           {form.units.map((u, i) => (
@@ -773,7 +780,8 @@ function ItemStock({ item, locs, stock, readOnly, onChanged }: { item: Item; loc
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
-  const moves = useLoad(() => api.moves(item.id), [item.id, stock]);
+  const pages = usePages(item.id, 20);
+  const moves = useLoad(() => api.moves(item.id, pages.ask), [item.id, stock, pages.shown]);
   const placeName = (id?: string) => {
     const l = locs.find((x) => x.id === id);
     return l ? pickName(l.name, l.nameKn, lang) : '';
@@ -885,7 +893,7 @@ function ItemStock({ item, locs, stock, readOnly, onChanged }: { item: Item; loc
 
       <h3 className="subtitle" data-tour="item-moves">{t('stock.moves')}</h3>
       {(moves.value ?? []).length === 0 && <p className="muted">{bi('No changes yet. Save a count above and it shows here.', 'ಇನ್ನೂ ಬದಲಾವಣೆ ಇಲ್ಲ. ಮೇಲೆ ಎಣಿಕೆ ಉಳಿಸಿದರೆ ಇಲ್ಲಿ ಕಾಣುತ್ತದೆ.')}</p>}
-      {(moves.value ?? []).map((m) => (
+      {pages.cut(moves.value ?? []).map((m) => (
         <div key={m.id} className="muted move-row">
           {new Date(m.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} · <b>{t(('stock.kind.' + m.kind) as MsgKey)}</b> ·{' '}
           {m.from ? placeName(m.from) + ' −' : placeName(m.to) + ' +'}
@@ -901,6 +909,7 @@ function ItemStock({ item, locs, stock, readOnly, onChanged }: { item: Item; loc
           {m.note && ' · ' + m.note}
         </div>
       ))}
+      <MoreRows {...pages.more(moves.value ?? [])} />
     </>
   );
 }

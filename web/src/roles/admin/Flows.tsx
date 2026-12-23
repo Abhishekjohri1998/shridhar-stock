@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   formatRupees,
@@ -18,6 +18,7 @@ import { itemName, placeName, qtyText, useCatalog } from '../../lib/catalog';
 import { useLoad, useSession } from '../../lib/session';
 import { statusWord } from '../../lib/words';
 import { Empty, InkView, Loading, Money, Status, useBi, when, Table } from '../../components/ui';
+import { MoreRows, usePages } from '../../components/More';
 import { PinPicker } from '../../components/PinPicker';
 import { BackupCard } from './Backup';
 import { inApp, tellApp } from '../../lib/inApp';
@@ -32,24 +33,30 @@ export function BillsPage() {
   const live = useLive('bills');
   // Bumped once a line is digitised here, so its state comes back from the server.
   const [ver, setVer] = useState(0);
-  const { value, error } = useLoad(() => http.get<(BillMirror & { rounded: number; roundOff: number })[]>('/admin/bills?limit=100'), [live, ver]);
+  // Twenty bills at a time (2026-12-23): the next ones come as the end is reached.
+  const pages = usePages('bills', 20);
+  const { value: got, error } = useLoad(() => http.get<(BillMirror & { rounded: number; roundOff: number })[]>('/admin/bills?limit=' + pages.ask), [live, ver, pages.shown], 'bills.' + pages.shown);
+  const value = got && pages.cut(got);
   /** The line being digitised in place ("351:3"), and what the last one did. */
   const [digitising, setDigitising] = useState<string | null>(null);
   const [done, setDone] = useState('');
   // The list comes without handwriting, so it shows at once; the written lines follow.
   const [inks, setInks] = useState<Record<string, Record<string, { ink: Ink; moreInk?: Ink[] }>>>({});
+  /** Whose writing is here or on its way ("351:1", with its revision): it is asked for once. */
+  const asked = useRef(new Set<string>());
   useEffect(() => {
-    const nos = (value ?? []).filter((b) => b.hasInk || b.lines.some((l) => l.inked)).map((b) => b.no);
-    if (!nos.length) return;
-    let gone = false;
-    http
-      .get<Record<string, Record<string, { ink: Ink; moreInk?: Ink[] }>>>('/admin/bills/ink?nos=' + nos.join(','))
-      .then((r) => !gone && setInks(r))
-      .catch(() => undefined);
-    return () => {
-      gone = true;
-    };
-  }, [value]);
+    const keyOf = (b: BillMirror) => b.no + ':' + (b.rev ?? 1);
+    const want = (got ?? []).filter((b) => (b.hasInk || b.lines.some((l) => l.inked)) && !asked.current.has(keyOf(b)));
+    if (!want.length) return;
+    for (const b of want) asked.current.add(keyOf(b));
+    for (let i = 0; i < want.length; i += 20) {
+      const some = want.slice(i, i + 20);
+      http
+        .get<Record<string, Record<string, { ink: Ink; moreInk?: Ink[] }>>>('/admin/bills/ink?nos=' + some.map((b) => b.no).join(','))
+        .then((r) => setInks((was) => ({ ...was, ...r })))
+        .catch(() => some.forEach((b) => asked.current.delete(keyOf(b))));
+    }
+  }, [got]);
   if (error) return <div className="msg err">{error}</div>;
   if (!value) return <Loading />;
   return (
@@ -160,6 +167,7 @@ export function BillsPage() {
           </Table>
         </div>
       ))}
+      <MoreRows {...pages.more(got ?? [])} />
     </>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { hasToken, http } from './api';
 import { apiUrl } from './base';
 
-export type LiveKind = 'bills' | 'stock' | 'transfers' | 'pos' | 'items' | 'link' | 'low' | 'delivery';
+export type LiveKind = 'bills' | 'drafts' | 'stock' | 'transfers' | 'pos' | 'items' | 'link' | 'low' | 'delivery';
 
 /**
  * One live stream per tab, shared by every screen on it.

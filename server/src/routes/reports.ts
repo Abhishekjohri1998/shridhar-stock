@@ -184,7 +184,7 @@ export function roundOffTotal(bills: BillMirror[], step: number, from: string, t
 
 async function load() {
   const repo = getRepo();
-  const [bills, items, stock, locs] = await Promise.all([repo.listDocs<BillMirror>('bills', { omit: ['lines.ink'] }), repo.listItems(), repo.listStock(), repo.listLocations()]);
+  const [bills, items, stock, locs] = await Promise.all([repo.listDocs<BillMirror>('bills', { omit: ['lines.ink', 'lines.moreInk'] }), repo.listItems(), repo.listStock(), repo.listLocations()]);
   return { bills, items, byId: new Map(items.map((i) => [i.id, i])), stock, locs };
 }
 

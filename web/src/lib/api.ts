@@ -2,6 +2,7 @@ import type { ItemSupplierRow, StockInfo, Item, ItemInput, Location, PlaceLayout
 
 import { takeHandoff } from './handoff';
 import { apiUrl } from './base';
+import { forgetSeen } from './seen';
 
 const TOKEN_KEY = 'stock.token';
 
@@ -26,6 +27,7 @@ export function setToken(token: string): void {
   } catch {
     /* private window: the session lasts as long as the tab */
   }
+  if (token !== memToken) forgetSeen();
   memToken = token;
   // A new sign-in (or sign-out) never carries on as the worker picked before.
   if (actAs) setActAs('');
@@ -169,12 +171,12 @@ export const api = {
   racks: () => request<Record<string, string[]>>('/racks'),
   translit: () => request<Record<string, string>>('/admin/translit'),
   learnTranslit: (words: Record<string, string>) => request<Record<string, string>>('/admin/translit', send('PUT', words)),
-  itemInfo: (id: string) => request<{ info: StockInfo; suppliers: ItemSupplierRow[] }>('/items/' + id + '/info'),
+  itemInfo: (id: string) => request<{ info: StockInfo; suppliers: ItemSupplierRow[]; autoSell?: string }>('/items/' + id + '/info'),
   itemSuppliers: () => request<Record<string, ItemSupplierRow[]>>('/item-suppliers'),
 
   stock: () => request<StockLevel[]>('/stock'),
   /** An item's last changes; a sale's comes with its bill and who it was sold to (2026-12-13). */
-  moves: (itemId: string) => request<(StockMove & { bill?: { no: number; customer: string | null } })[]>('/items/' + itemId + '/moves?limit=30'),
+  moves: (itemId: string, limit = 30) => request<(StockMove & { bill?: { no: number; customer: string | null } })[]>('/items/' + itemId + '/moves?limit=' + limit),
   openStock: (itemId: string, locationId: string, qty: number) =>
     request<{ posted: number }>('/stock/open', send('POST', { itemId, locationId, qty })),
   /** `actual` sets the count; `add` (base units, above 0) puts that much in on top of the ledger's count. */

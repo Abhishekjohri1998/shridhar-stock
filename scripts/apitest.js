@@ -8,7 +8,7 @@ const os = require('node:os');
 const { spawn, execSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const out = path.join(root, '.test-build');
+const out = path.join(root, '.test-build-api');
 execSync('npx tsc -p server/tsconfig.json --outDir ' + JSON.stringify(out), { cwd: root, stdio: 'inherit' });
 
 let failed = 0;
@@ -62,7 +62,7 @@ async function waitUp(base) {
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stock-api-'));
-  const port = 4600 + Math.floor(Math.random() * 300);
+  const port = 6100 + Math.floor(Math.random() * 30);
   const base = 'http://localhost:' + port;
   let proc = start(dir, port);
   try {

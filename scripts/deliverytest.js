@@ -9,7 +9,7 @@ const os = require('node:os');
 const { spawn, execSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const out = path.join(root, '.test-build');
+const out = path.join(root, '.test-build-delivery');
 execSync('npx tsc -p server/tsconfig.json --outDir ' + JSON.stringify(out), { cwd: root, stdio: 'inherit' });
 const C = require('../core/dist/cjs');
 
@@ -134,7 +134,7 @@ async function main() {
     await require(path.join(out, 'demo', 'seed.js')).seedDemo(repo);
     await repo.close();
   }
-  const port = 4600 + Math.floor(Math.random() * 300);
+  const port = 6220 + Math.floor(Math.random() * 30);
   const base = 'http://localhost:' + port;
   const proc = spawn(process.execPath, [path.join(out, 'index.js')], {
     env: { ...process.env, MONGO_URI: '', DEMO: '1', PORT: String(port), DATA_DIR: dir, JWT_SECRET: 'deliverytest', GEOCODE_URL: 'http://127.0.0.1:9', ROUTE_URL: 'http://127.0.0.1:9' },

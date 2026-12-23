@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ROLES } from '@stock/core';
 import { issueToken, publicPerson } from '../auth';
-import { DEMO_PEOPLE, seedDemo } from '../demo/seed';
+import { DEMO_PEOPLE, demoDrafts, seedDemo } from '../demo/seed';
 import { handler, HttpError } from '../http';
 import { getRepo } from '../store';
 
@@ -37,6 +37,7 @@ demoRoutes.post(
     if (!repo.eraseAll) throw new HttpError(400, 'Reset only works on the demo file store');
     await repo.eraseAll();
     await seedDemo(repo);
+    demoDrafts();
     res.json({ ok: true });
   }),
 );

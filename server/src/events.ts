@@ -12,7 +12,7 @@ import type { PersonRecord } from './store/types';
  *
  * The server is one process, so the hub is a set in memory.
  */
-export type EventKind = 'bills' | 'stock' | 'transfers' | 'pos' | 'items' | 'link' | 'low' | 'delivery';
+export type EventKind = 'bills' | 'drafts' | 'stock' | 'transfers' | 'pos' | 'items' | 'link' | 'low' | 'delivery';
 
 /** Who an event is for. Absent fields mean "not narrowed by this". */
 export interface Audience {
@@ -40,6 +40,8 @@ function wants(p: PersonRecord, a: Audience): boolean {
 const DEFAULT_ROLES: Record<EventKind, Role[]> = {
   // The godown job is part of Worker: an old godown login is a worker too.
   bills: ['worker', 'godown'],
+  // A bill being written at the counter (every few strokes): the pick list alone reads it again.
+  drafts: ['worker', 'godown'],
   stock: ['worker', 'godown'],
   transfers: ['worker', 'godown'],
   pos: [],

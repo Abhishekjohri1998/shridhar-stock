@@ -65,7 +65,7 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
   const { value: loaded, error, reload } = useLoad(async () => {
     const [items, stock, locs] = await Promise.all([api.items(true), api.stock(), api.locations()]);
     return { items, stock, locs: locs.filter((l) => l.active) };
-  }, [live]);
+  }, [live], 'inventory');
   // What the sorts need: 30-day sold, the soonest expiry, price changes. The list never waits for
   // them (2026-12-21: they took seconds); the sorts use them once they come.
   const { value: factsGot } = useLoad(
@@ -74,6 +74,7 @@ export function InventoryPage({ readOnly = false }: { readOnly?: boolean }) {
         .get<{ sold: Record<string, number>; expiry: Record<string, string>; volatility?: Record<string, PriceVolatility> }>('/admin/list-facts')
         .catch(() => NO_FACTS),
     [live],
+    'inventory.facts',
   );
   const value = loaded ? { ...loaded, facts: factsGot ?? NO_FACTS } : null;
   const sortBy: ItemSort = (ITEM_SORTS as readonly string[]).includes(params.get('sort') ?? '') ? (params.get('sort') as ItemSort) : 'name';

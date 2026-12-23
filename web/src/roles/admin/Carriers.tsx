@@ -3,6 +3,7 @@ import { deliveryRows, formatRate, formatRupees, goodsShareText, pickName, round
 import { api, http } from '../../lib/api';
 import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
+import { Paged } from '../../components/More';
 import { Empty, Loading, Money, Select, Table, useBi } from '../../components/ui';
 import { useItemSearch } from './Buying';
 import { ShareButtons } from '../../components/ShareButtons';
@@ -28,7 +29,7 @@ export function CarriersPage() {
   const { value, error } = useLoad(async () => {
     const [data, sups, items, loads] = await Promise.all([http.get<{ carriers: Carrier[]; trips: CarrierTrip[]; deliveries?: CarrierDelivery[] }>('/admin/carriers'), http.get<Supplier[]>('/admin/suppliers'), api.items(true), http.get<CarrierLoad[]>('/admin/loads')]);
     return { ...data, sups, loads, items: new Map<string, ItemName>(items.map((i) => [i.id, i])) };
-  }, [version, live]);
+  }, [version, live], 'carriers');
   const [editing, setEditing] = useState<Carrier | 'new' | null>(null);
   const [tripFor, setTripFor] = useState<{ carrierId: string; trip?: CarrierTrip } | null>(null);
   const [note, setNote] = useState('');
@@ -89,8 +90,9 @@ export function CarriersPage() {
             {c.notes && <div className="muted">{c.notes}</div>}
             {tripFor?.carrierId === c.id && <TripForm carrierId={c.id} trip={tripFor.trip} sups={value.sups} items={value.items} onDone={done} />}
             {trips.length > 0 && (
+              <Paged items={trips} step={10}>{(page) => (
               <ul className="trip-list">
-                {trips.map((t) => (
+                {page.map((t) => (
                   <li key={t.id}>
                     <span className="trip-date">{t.date}</span>
                     <span className="grow">
@@ -141,13 +143,14 @@ export function CarriersPage() {
                   </li>
                 ))}
               </ul>
+              )}</Paged>
             )}
             {loads.length > 0 && (
               <>
                 <div className="muted mt-10">{bi('Loads brought', 'ತಂದ ಲೋಡುಗಳು')} · {loads.length}</div>
-                {loads.map((l) => (
+                <Paged items={loads} step={10}>{(page) => page.map((l) => (
                   <LoadCharges key={l.id + ':' + version} ld={l} items={value.items} onDone={done} />
-                ))}
+                ))}</Paged>
               </>
             )}
             {brought.length > 0 && (

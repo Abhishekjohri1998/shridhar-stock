@@ -64,6 +64,14 @@ billingLinkRoutes.use(linkKeyCheck);
 billingLinkRoutes.get(
   '/items',
   handler(async (req, res) => {
+    // By id (2026-12-23): the items already on a bill, so billing can colour their units again after
+    // a restart, or for a bill from another device, without searching for each by name.
+    if (req.query.ids !== undefined) {
+      const ids = new Set(String(req.query.ids).split(',').map((s) => s.trim()).filter(Boolean).slice(0, 60));
+      const rank = ids.size ? await salesRank() : null;
+      const on = ids.size ? (await getRepo().listItems()).filter((i) => ids.has(i.id)) : [];
+      return res.json({ items: on.map((i) => linkItem(i, undefined, rank)) });
+    }
     const q = String(req.query.q ?? '').trim();
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 8));
     const found = q ? (await getRepo().listItems()).filter((i) => i.active && itemMatches(i, q)) : [];
@@ -143,7 +151,8 @@ billingLinkRoutes.get(
       res.status(404).json({ unknown: true, error: 'No item has that barcode yet' });
       return;
     }
-    res.json({ item: linkItem(hit.item, findUnit(hit.item, hit.unit)?.code ?? hit.unit) });
+    // With what sells most, as the search has it: a scan and a search name the same default unit.
+    res.json({ item: linkItem(hit.item, findUnit(hit.item, hit.unit)?.code ?? hit.unit, await salesRank()) });
   }),
 );
 
@@ -168,8 +177,8 @@ billingLinkRoutes.get(
   }),
 );
 
-/** About 40 KB of stroke numbers per draft, and per line a sane shape; more is dropped to "handwritten". */
-export const DRAFT_INK_NUMBERS = 8000;
+/** A little over the 40 KB of strokes billing sends for one bill, and per line a sane shape; more is dropped to "handwritten". */
+export const DRAFT_INK_NUMBERS = 20000;
 const inkShape = z.object({
   w: z.number().finite().positive().max(10000),
   h: z.number().finite().positive().max(10000),
@@ -202,6 +211,7 @@ const draftBody = z.object({
         given: z.boolean().optional(),
         givenAt: z.number().finite().optional(),
         ink: z.any().optional(),
+        moreInk: z.array(z.any()).max(8).optional(),
       }),
     )
     .max(200)
@@ -214,15 +224,19 @@ billingLinkRoutes.post(
     const body = draftBody.parse(req.body);
     // The writing itself when billing sends it, so the worker sees it as on a saved bill.
     let budget = DRAFT_INK_NUMBERS;
-    const lines = body.lines.map((l) => {
-      const ink = cleanInk(l.ink);
-      if (ink && typeof ink === 'object') {
-        const n = ink.strokes.reduce((s, st) => s + st.length, 0);
-        // Past the draft's budget the line still shows as handwritten, just without the strokes.
-        if (n > budget) return { ...l, ink: true };
-        budget -= n;
-      }
-      return { ...l, ink };
+    /** Whether there is room left for this writing; past the budget only "handwritten" is said. */
+    const fits = (ink: Ink) => {
+      const n = ink.strokes.reduce((s, st) => s + st.length, 0);
+      if (n > budget) return false;
+      budget -= n;
+      return true;
+    };
+    const lines = body.lines.map(({ moreInk, ...l }) => {
+      // Every line it was written on (2026-12-23): the first, then the second and third.
+      const strips = [l.ink, ...(moreInk ?? [])].map(cleanInk);
+      const shown = strips.filter((s): s is Ink => typeof s === 'object' && fits(s));
+      const [ink, ...more] = shown;
+      return { ...l, ink: ink ?? strips.some(Boolean), ...(more.length ? { moreInk: more } : {}) };
     });
     res.json({ ticks: putDraft({ ...body, lines }) });
   }),

@@ -8,7 +8,7 @@ const os = require('node:os');
 const { spawn, execSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const out = path.join(root, '.test-build');
+const out = path.join(root, '.test-build-live');
 execSync('npx tsc -p server/tsconfig.json --outDir ' + JSON.stringify(out), { cwd: root, stdio: 'inherit' });
 
 let failed = 0;
@@ -25,7 +25,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stock-live-'));
-  const port = 4600 + Math.floor(Math.random() * 300);
+  const port = 6300 + Math.floor(Math.random() * 30);
   const base = 'http://localhost:' + port;
   const proc = spawn(process.execPath, [path.join(out, 'index.js')], {
     env: { ...process.env, MONGO_URI: '', DEMO: '1', PORT: String(port), DATA_DIR: dir, JWT_SECRET: 'livetest', BILLING_URL: '', BILLING_PIN: '' },

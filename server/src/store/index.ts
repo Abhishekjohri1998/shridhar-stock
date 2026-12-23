@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { env } from '../env';
 import { createFileRepo } from './file';
+import { holdInMemory } from './held';
 import { createMongoRepo } from './mongo';
 import type { InvRepo } from './types';
 
@@ -11,7 +12,11 @@ export async function initRepo(): Promise<InvRepo> {
   const base = env.mongoUri
     ? await createMongoRepo(env.mongoUri, env.mongoDb)
     : await createFileRepo(dataDir());
-  repo = withCache(base);
+  // Kept in memory from here on (held.ts): read in the background, so the site is up meanwhile.
+  const held = holdInMemory(base);
+  repo = withCache(held);
+  const began = Date.now();
+  void held.fill().then(() => console.log('[store] in memory after ' + ((Date.now() - began) / 1000).toFixed(1) + ' s: ' + held.held().join(', ')));
   console.log('[store] using ' + (repo.kind === 'mongo' ? 'MongoDB database "' + env.mongoDb + '"' : 'the local JSON file'));
   return repo;
 }

@@ -4,6 +4,7 @@ import { api, http } from '../../lib/api';
 import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
 import { statusWord } from '../../lib/words';
+import { Paged } from '../../components/More';
 import { Empty, Loading, Money, Select, Status, useBi, when } from '../../components/ui';
 
 /*
@@ -267,8 +268,9 @@ export function SupplierHistory({ supplierId }: { supplierId: string }) {
 
       <h3 className="mt-14">{bi('Purchase history', 'ಖರೀದಿ ಇತಿಹಾಸ')}</h3>
       {h.purchases.length === 0 && <Empty>{bi('No orders from this supplier yet.', 'ಈ ಸರಬರಾಜುದಾರರಿಂದ ಇನ್ನೂ ಆರ್ಡರ್ ಇಲ್ಲ.')}</Empty>}
+      <Paged items={h.purchases} step={20} k={supplierId}>{(page) => (
       <ul className="trip-list">
-        {h.purchases.map((p) => (
+        {page.map((p) => (
           <li key={p.id} className="clickable" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>
             <span className="trip-date">
               #{p.no} · {when(p.at, lang)}
@@ -321,9 +323,12 @@ export function SupplierHistory({ supplierId }: { supplierId: string }) {
           </li>
         ))}
       </ul>
+      )}</Paged>
 
       <h3 className="mt-14">{bi('Delivery history', 'ಸಾಮಾನು ಬಂದ ಇತಿಹಾಸ')}</h3>
-      <ChecklistList list={h.deliveries} carriers={carriers} nameOf={nameOf} showOrder onDelete={(c) => c.poId && void run(() => deleteChecklist(c.poId!, c.id, bi))} />
+      <Paged items={h.deliveries} step={20} k={supplierId}>{(page) => (
+        <ChecklistList list={page} carriers={carriers} nameOf={nameOf} showOrder onDelete={(c) => c.poId && void run(() => deleteChecklist(c.poId!, c.id, bi))} />
+      )}</Paged>
     </div>
   );
 }

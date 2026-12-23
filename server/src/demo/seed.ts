@@ -16,6 +16,7 @@ import {
   type Vehicle,
 } from '@stock/core';
 import { hashPin } from '../pin';
+import { putDraft } from '../billing/drafts';
 import { post } from '../posting';
 import { ensureShop } from '../setup';
 import type { InvRepo } from '../store/types';
@@ -130,6 +131,36 @@ function toItem(s: Spec, now: string): Item {
     active: true,
     updatedAt: now,
   };
+}
+
+/**
+ * The bills open at the demo's counter, for the worker's pick list: kept in memory like real ones
+ * (billing/drafts.ts), so they are put there at every start and every reset.
+ */
+export function demoDrafts(): void {
+  const inks = realInk();
+  const ink = (n: number, text: string): Ink => inks[n] ?? handwrite(text, 30 + n);
+  putDraft({
+    draftId: 'demo_open_1',
+    customerName: 'Ramesh Tea Stall',
+    demo: true,
+    lines: [
+      { key: 'd1', nameEn: 'Parle-G', nameKn: 'ಪಾರ್ಲೆ-ಜಿ', qty: 2, unit: 'pack', rate: 110, stockItemId: 'it_parle' },
+      { key: 'd2', nameEn: 'Maggi', nameKn: '', qty: 4, unit: 'pc', rate: 14, stockItemId: 'it_maggi' },
+      // One item written on two lines: both show.
+      { key: 'd3', nameEn: '', nameKn: '', qty: 1, rate: 120, ink: ink(0, 'tide 10rs'), moreInk: [ink(1, '12 bag')] },
+      { key: 'd4', nameEn: 'Groundnut oil', nameKn: 'ಕಡಲೆಕಾಯಿ ಎಣ್ಣೆ', qty: 1, unit: 'l', rate: 180, stockItemId: 'it_goil' },
+    ],
+  });
+  putDraft({
+    draftId: 'demo_open_2',
+    customerName: '',
+    demo: true,
+    lines: [
+      { key: 'd1', nameEn: 'Sugar', nameKn: 'ಸಕ್ಕರೆ', qty: 5, unit: 'kg', rate: 46, stockItemId: 'it_sugar' },
+      { key: 'd2', nameEn: '', nameKn: '', qty: 1, rate: 150, ink: ink(2, 'coffee powder') },
+    ],
+  });
 }
 
 /** The shop's own writing, when it has been copied in (scripts/demo-ink.json, never committed). */

@@ -8,7 +8,7 @@ const os = require('node:os');
 const { spawn, execSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const out = path.join(root, '.test-build');
+const out = path.join(root, '.test-build-role');
 execSync('npx tsc -p server/tsconfig.json --outDir ' + JSON.stringify(out), { cwd: root, stdio: 'inherit' });
 
 let failed = 0;
@@ -37,7 +37,7 @@ async function main() {
     await repo.createPerson({ id: 'p_oldvendor', name: 'Old vendor login', phone: '9111100009', role: 'vendor', linkedId: 'sup_1', active: true, pinHash: hashPin('2468'), tv: 1, createdAt: new Date().toISOString() });
     await repo.close();
   }
-  const port = 4600 + Math.floor(Math.random() * 300);
+  const port = 6380 + Math.floor(Math.random() * 30);
   const base = 'http://localhost:' + port;
   const proc = spawn(process.execPath, [path.join(out, 'index.js')], {
     env: { ...process.env, MONGO_URI: '', DEMO: '1', PORT: String(port), DATA_DIR: dir, JWT_SECRET: 'roletest' },
@@ -114,7 +114,10 @@ async function main() {
 
 
     const worker = (await call('/worker/bills', T.worker)).body;
-    check('the worker sees today\'s bills, newest first', worker.length === 4 && worker[0].no === 54);
+    check('the worker sees only the bills open at the counter', worker.length === 2 && worker.every((b) => b.no === 0 && b.draftId), JSON.stringify(worker.map((b) => [b.no, b.draftId])));
+    check('none of the saved ones, though there are some today', (await call('/admin/bills', T.admin)).body.length >= 4);
+    const two = worker.flatMap((b) => b.lines).find((l) => l.moreInk);
+    check('an item written on two lines comes with both', !!two && !!two.ink && two.moreInk.length === 1 && two.moreInk[0].strokes.length > 0, JSON.stringify(two));
     check('lines carry their rack', worker.some((b) => b.lines.some((l) => l.rack === 'Rack 1')), JSON.stringify(worker.map((b) => b.lines.map((l) => l.rack))));
 
     // ---- reports
@@ -290,14 +293,25 @@ async function main() {
     check('and totals follow', (await call('/worker/bills', T.worker)).body.every((b) => Number.isInteger(b.rounded)));
     const rp = (await call('/reports', T.admin)).body;
     check('reports carry the round-off for the period', rp.sales.roundTo === 1 && typeof rp.sales.roundOff === 'number');
-    const shopLine = wb[0].lines.find((l) => l.rack);
+    const shopLine = wb.flatMap((b) => b.lines).find((l) => l.rack);
     check('a line on a shop rack says it is in the shop', shopLine && shopLine.place === 'Shop' && shopLine.placeOrder === 0, JSON.stringify(shopLine));
 
-    const b54 = wb.find((b) => b.no === 54);
+    // A saved bill can still be ticked, though the worker's list no longer shows it.
+    const saved54 = async () => (await call('/admin/bills', T.admin)).body.find((b) => b.no === 54);
+    const b54 = await saved54();
     eq('the worker selects all', (await call('/worker/bills/54/fetched', T.worker, { fetched: true })).body.lines, b54.lines.length);
-    check('every line is ticked', (await call('/worker/bills', T.worker)).body.find((b) => b.no === 54).lines.every((l) => l.fetched));
+    check('every line is ticked', (await saved54()).lines.every((l) => l.fetched));
     eq('and selects none', (await call('/worker/bills/54/fetched', T.worker, { fetched: false })).status, 200);
-    check('every line is unticked', (await call('/worker/bills', T.worker)).body.find((b) => b.no === 54).lines.every((l) => !l.fetched));
+    check('every line is unticked', (await saved54()).lines.every((l) => !l.fetched));
+
+    // ---- pages: a list asked for a few at a time
+    eq('the newest two bills', (await call('/admin/bills?limit=2', T.admin)).body.map((b) => b.no).join(), (await call('/admin/bills', T.admin)).body.slice(0, 2).map((b) => b.no).join());
+    eq('one transfer', (await call('/admin/transfers?limit=1', T.admin)).body.length, 1);
+    check('only the transfers still open', (await call('/admin/transfers?open=1', T.admin)).body.every((t) => !['received', 'cancelled'].includes(t.status)), JSON.stringify((await call('/admin/transfers?open=1', T.admin)).body.map((t) => t.status)));
+    eq('one supplier', (await call('/admin/suppliers?limit=1', T.admin)).body.length, 1);
+    eq('one customer', (await call('/admin/customers?limit=1', T.admin)).body.length, 1);
+    const facts = (await call('/items/it_rice/info', T.admin)).body;
+    check('an item says which unit billing picks by itself', typeof facts.autoSell === 'string' && facts.autoSell !== '', JSON.stringify(facts.autoSell));
     eq('no such bill', (await call('/worker/bills/9999/fetched', T.worker, { fetched: true })).status, 404);
 
     // ---- vehicles

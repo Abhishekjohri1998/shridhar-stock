@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { download, http } from '../../lib/api';
 import { useLive, useSettled } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
+import { Paged } from '../../components/More';
 import { Empty, Loading, Money, Select, Table, useBi } from '../../components/ui';
 
 interface StockValueAnswer {
@@ -21,7 +22,7 @@ export function StockValuePage() {
   const [place, setPlace] = useState('');
   const live = useSettled(useLive('stock', 'items'), 2000);
   const q = place ? '?place=' + encodeURIComponent(place) : '';
-  const { value: v, error } = useLoad(() => http.get<StockValueAnswer>('/admin/stock-value' + q), [q, live]);
+  const { value: v, error } = useLoad(() => http.get<StockValueAnswer>('/admin/stock-value' + q), [q, live], 'stock-value' + q);
   return (
     <>
       <h1 className="title">{bi('Stock value at cost', 'ಖರೀದಿ ಬೆಲೆಯಲ್ಲಿ ಸ್ಟಾಕ್')}</h1>
@@ -61,6 +62,7 @@ export function StockValuePage() {
           {v.rows.length === 0 ? (
             <Empty>{bi('Nothing in stock here.', 'ಇಲ್ಲಿ ಸ್ಟಾಕ್ ಇಲ್ಲ.')}</Empty>
           ) : (
+            <Paged items={v.rows} step={60} k={place}>{(page) => (
             <div className="scroll mt-10">
               <Table className="list">
                 <thead>
@@ -72,7 +74,7 @@ export function StockValuePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {v.rows.map((r) => (
+                  {page.map((r) => (
                     <tr key={r.itemId}>
                       <td className="name">
                         <Link to={'/admin/inventory/' + r.itemId}>{pickName(r.nameEn, r.nameKn, lang)}</Link>
@@ -95,6 +97,7 @@ export function StockValuePage() {
                 </tbody>
               </Table>
             </div>
+            )}</Paged>
           )}
         </>
       )}

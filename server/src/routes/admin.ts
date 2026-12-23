@@ -544,9 +544,11 @@ adminRoutes.get(
     const repo = getRepo();
     const item = await repo.getItem(String(req.params.id));
     if (!item) throw new HttpError(404, 'No such item');
-    const [stock, moves, pos] = await Promise.all([repo.listStock([item.id]), repo.listMoves({ itemId: item.id, limit: 5000 }), repo.listDocs<PurchaseOrder>('pos')]);
+    const [stock, moves, pos, rank] = await Promise.all([repo.listStock([item.id]), repo.listMoves({ itemId: item.id, limit: 5000 }), repo.listDocs<PurchaseOrder>('pos'), salesRank()]);
     const mine = pos.filter((p) => p.lines.some((l) => l.itemId === item.id));
-    res.json({ info: stockInfo(item, totalQty(item, stock), moves, mine), suppliers: itemSuppliers(item, mine) });
+    res.json({ info: stockInfo(item, totalQty(item, stock), moves, mine), suppliers: itemSuppliers(item, mine),
+      // The unit billing fills in while none is chosen here (2026-12-23): Details names it.
+      autoSell: unitsForBilling({ ...item, sellUnit: undefined }, rank.units.get(item.id) ?? {}).sell.code });
   }),
 );
 
@@ -564,7 +566,7 @@ adminRoutes.get(
   '/items/:id/moves',
   admin,
   handler(async (req, res) => {
-    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 30));
+    const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 30));
     const repo = getRepo();
     const moves = await repo.listMoves({ itemId: String(req.params.id), limit });
     // Sold to whom (2026-12-13): a sale's ref names its bill, and the bill (as read from billing)

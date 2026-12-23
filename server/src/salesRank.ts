@@ -41,7 +41,7 @@ async function count(): Promise<SalesRank> {
     const lines = new Map<string, number>();
     const units = new Map<string, Record<string, number>>();
     try {
-      const bills = await getRepo().listDocs<BillMirror>('bills', { filter: { at: { gte: from } }, omit: ['lines.ink', 'lines.reading', 'customer'] });
+      const bills = await getRepo().listDocs<BillMirror>('bills', { filter: { at: { gte: from } }, omit: ['lines.ink', 'lines.moreInk', 'lines.reading', 'customer'] });
       for (const b of bills) {
         if (b.cancelled) continue;
         for (const l of b.lines ?? []) {

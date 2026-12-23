@@ -4,7 +4,7 @@
  */
 const path = require('node:path');
 const { execSync } = require('node:child_process');
-const out = path.join(__dirname, '..', '.test-build');
+const out = path.join(__dirname, '..', '.test-build-schema');
 execSync('npx tsc -p server/tsconfig.json --outDir ' + JSON.stringify(out), { cwd: path.join(__dirname, '..'), stdio: 'inherit' });
 const mongoose = require('mongoose');
 const { schemas } = require(path.join(out, 'store', 'mongo.js'));

@@ -24,6 +24,8 @@ interface WorkerLine {
   i: number;
   name: string;
   ink?: Ink;
+  /** The second and third lines it was written on. */
+  moreInk?: Ink[];
   qty: number;
   readText?: string;
   itemId?: string;
@@ -48,21 +50,22 @@ interface WorkerBill {
 }
 
 /**
- * The pick list: a bill as soon as it is saved in billing, its lines grouped by where they are
- * kept, so the worker walks the shop once. Handwritten lines show the writing itself, for the worker to read. A bill still being written at the counter shows as
- * "Being written", and can be fetched and ticked before it is saved.
+ * The pick list: the bills open at the counter, their lines grouped by where they are kept, so the
+ * worker walks the shop once. Handwritten lines show the writing itself, every line of it, for the
+ * worker to read. A saved bill leaves the list, unless this shop's worker was half way through
+ * fetching it: then it stays until that is done.
  */
 export function WorkerHome({ screen = false }: { screen?: boolean }) {
   const bi = useBi();
   const { lang } = useSession();
-  const live = useLive('bills', 'items');
+  const live = useLive('bills', 'drafts', 'items');
   const tick = useTick(60_000);
   const [version, setVersion] = useState(0);
-  const { value, error } = useLoad(() => http.get<WorkerBill[]>('/worker/bills'), [live, tick, version]);
+  const { value, error } = useLoad(() => http.get<WorkerBill[]>('/worker/bills'), [live, tick, version], 'worker.bills');
   const [open, setOpen] = useState<string | null>(null);
   if (error) return <div className="msg err">{error}</div>;
   if (!value) return <Loading />;
-  if (value.length === 0) return <Empty tour="worker-bill">{bi('No bills yet today. New bills appear here by themselves.', 'ಇಂದು ಇನ್ನೂ ಬಿಲ್ ಇಲ್ಲ. ಹೊಸ ಬಿಲ್‌ಗಳು ತಾವಾಗಿ ಇಲ್ಲಿ ಬರುತ್ತವೆ.')}</Empty>;
+  if (value.length === 0) return <Empty tour="worker-bill">{bi('No bill is open at the counter. The next one appears here by itself as it is written.', 'ಕೌಂಟರ್‌ನಲ್ಲಿ ಯಾವ ಬಿಲ್ಲೂ ತೆರೆದಿಲ್ಲ. ಮುಂದಿನದು ಬರೆಯುತ್ತಿದ್ದಂತೆ ತಾನಾಗಿ ಇಲ್ಲಿ ಬರುತ್ತದೆ.')}</Empty>;
   const keyOf = (b: WorkerBill) => b.draftId ?? String(b.no);
   const bill = value.find((b) => keyOf(b) === open) ?? value[0]!;
   const base = bill.draftId ? '/worker/drafts/' + encodeURIComponent(bill.draftId) : '/worker/bills/' + bill.no;
@@ -123,7 +126,13 @@ export function WorkerHome({ screen = false }: { screen?: boolean }) {
             <div key={l.i} className={'pick ' + (l.fetched ? 'got' : '')}>
               <div className="grow">
                 <div className="pick-name">
-                  {l.ink ? <InkView ink={l.ink} height={screen ? 60 : 44} /> : l.name}
+                  {l.ink
+                    ? [l.ink, ...(l.moreInk ?? [])].map((strip, k) => (
+                        <div key={k} data-ink-strip={k}>
+                          <InkView ink={strip} height={screen ? 60 : 44} />
+                        </div>
+                      ))
+                    : l.name}
                 </div>
                 <div className="muted">
                   {l.itemName || l.readText || ''} {l.unit ? '· ' + l.qty + ' ' + l.unit : '· ' + l.qty}

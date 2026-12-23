@@ -19,7 +19,7 @@ import { emit } from '../events';
 import { dataVersion, getRepo } from '../store';
 import { onEmit } from '../events';
 import { placeOrder, settingsOf } from '../setup';
-import { listDrafts, tickDraft } from '../billing/drafts';
+import { listDrafts, stillWalked, tickDraft, walkedNos } from '../billing/drafts';
 import { matchTyped } from '../billing/sync';
 import { pushGiven } from '../billing/push';
 import type { LowAlert } from '../posting';
@@ -79,8 +79,9 @@ const istDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3600_000).toISO
  * live event clears it, and it is never kept past a minute, since "today" and "the last day" move.
  */
 let homeCache: { version: number; at: number; body: unknown } | null = null;
-onEmit(() => {
-  homeCache = null;
+onEmit((kind) => {
+  // A bill being written changes nothing Home shows until it is saved.
+  if (kind !== 'drafts') homeCache = null;
 });
 const HOME_TTL_MS = 60_000;
 
@@ -174,7 +175,7 @@ roleRoutes.get(
     const [items, stock, bills, transfers, pos, meta, alerts] = await Promise.all([
       repo.listItems(),
       repo.listStock(),
-      repo.listDocs<BillMirror>('bills'),
+      repo.listDocs<BillMirror>('bills', { omit: NO_INK }),
       repo.listDocs<Transfer>('transfers'),
       repo.listDocs<PurchaseOrder>('pos', { status: [...OPEN_PO] }),
       repo.getDoc<{ id: string; link?: unknown }>('meta', 'status'),
@@ -195,7 +196,7 @@ roleRoutes.get(
     const today = istToday();
     const todays = bills.filter((b) => b.at >= today && !b.cancelled);
     const lines = bills.flatMap((b) => (b.cancelled || b.dismissed ? [] : b.lines));
-    const written = lines.filter((l) => l.ink);
+    const written = lines.filter((l) => l.inked);
     res.json({
       toConfirm: lines.filter((l) => l.state === 'to-confirm').length,
       low,
@@ -218,7 +219,7 @@ roleRoutes.get(
   '/admin/bills',
   admin,
   handler(async (req, res) => {
-    const limit = Math.min(500, Number(req.query.limit) || 100);
+    const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 100));
     const repo = getRepo();
     // Without the handwriting: the page fetches it from /admin/bills/ink for the bills that have some.
     const [bills, settings] = await Promise.all([repo.listDocs<BillMirror>('bills', { sort: { no: -1 }, limit, omit: NO_INK }), settingsOf(repo)]);
@@ -355,10 +356,13 @@ for (const [path, col] of [
   roleRoutes.get(
     path,
     admin,
-    handler(async (_req, res) => {
-      const docs = await getRepo().listDocs<{ id: string; no?: number; at?: string }>(col);
+    handler(async (req, res) => {
+      // `?open=1`: only transfers not finished. `?limit=`: a page, newest first.
+      const open = col === 'transfers' && req.query.open === '1';
+      const docs = await getRepo().listDocs<{ id: string; no?: number; at?: string }>(col, open ? { status: ['requested', 'sent'] } : undefined);
       docs.sort((a, b) => (b.no ?? 0) - (a.no ?? 0) || String(b.at ?? '').localeCompare(String(a.at ?? '')));
-      res.json(docs);
+      const limit = Number(req.query.limit);
+      res.json(limit > 0 ? docs.slice(0, limit) : docs);
     }),
   );
 }
@@ -366,17 +370,18 @@ for (const [path, col] of [
 // ---------------------------------------------------------------- shop worker
 
 /**
- * Today's bills, newest first, each line with where it is kept in the shop. Bills still being
- * written at the counter come first, marked draft, so the worker can start walking before Save.
+ * The bills open at the counter, each line with where it is kept in the shop, so the worker can
+ * start walking before Save. Saved bills are not listed (2026-12-23, the owner's request), but one
+ * saved while a worker was half way through fetching it stays until that is done.
  */
 roleRoutes.get(
   '/worker/bills',
   requireRole('worker', 'godown', 'admin'),
   handler(async (_req, res) => {
     const repo = getRepo();
-    const today = istToday();
+    const walked = walkedNos();
     const [bills, items, locs, settings] = await Promise.all([
-      repo.listDocs<BillMirror>('bills', { filter: { at: { gte: today }, cancelled: { ne: true }, dismissed: { ne: true } } }),
+      walked.length ? repo.listDocs<BillMirror>('bills', { filter: { no: walked, cancelled: { ne: true }, dismissed: { ne: true } } }) : [],
       repo.listItems(),
       repo.listLocations(),
       settingsOf(repo),
@@ -406,6 +411,7 @@ roleRoutes.get(
             i,
             name,
             ...(typeof l.ink === 'object' ? { ink: l.ink } : {}),
+            ...(l.moreInk?.length ? { moreInk: l.moreInk } : {}),
             qty: l.qty,
             itemId: item?.id,
             itemName: item ? [item.nameKn, item.nameEn].filter(Boolean).join(' · ') : '',
@@ -418,9 +424,7 @@ roleRoutes.get(
     });
     res.json([
       ...drafts,
-      ...bills
-        .filter((b) => b.at >= today && !b.cancelled)
-        // Newest first by the time it was made: the bill just written is the one to fetch.
+      ...stillWalked(bills)
         .sort((a, b) => b.at.localeCompare(a.at) || b.no - a.no)
         .map((b) => ({
           no: b.no,
@@ -436,6 +440,7 @@ roleRoutes.get(
               i: l.i,
               name: l.name,
               ink: l.ink,
+              ...(l.moreInk?.length ? { moreInk: l.moreInk } : {}),
               qty: l.qty,
               readText: l.reading?.readText,
               itemId: l.itemId,

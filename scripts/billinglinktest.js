@@ -9,7 +9,7 @@ const os = require('node:os');
 const { spawn, execSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const out = path.join(root, '.test-build');
+const out = path.join(root, '.test-build-billinglink');
 execSync('npx tsc -p server/tsconfig.json --outDir ' + JSON.stringify(out), { cwd: root, stdio: 'inherit' });
 
 let failed = 0;
@@ -25,7 +25,7 @@ const eq = (name, got, want) => check(name, got === want, 'got ' + JSON.stringif
 
 const KEY = 'billing-link-test-key';
 
-const PORT_BASE = 4900 + Math.floor(Math.random() * 290);
+const PORT_BASE = 6180 + Math.floor(Math.random() * 30);
 let nextPort = 0;
 
 /** A stock server of its own, on its own port and data folder. Never a database. */
@@ -151,6 +151,11 @@ async function main() {
     check('a slab item answers its qty-1 price and its slabs', r1.units[0].price === 60 && r1.units[0].basePrice === 60 && r1.units[0].slabs.length === 1 && r1.units[0].slabs[0].rate === 56, JSON.stringify(r1));
     check('the qty-1 quote matches the list price', (await link('/quote?item=' + rice.id + '&unit=kg&qty=1')).body.rate === 60);
     eq('limit is kept', (await link('/items?q=p&limit=1')).body.items.length, 1);
+    // By id: the units of what is already on a bill, the default one first, as a search has them.
+    const byId = (await link('/items?ids=' + p.id + ',' + rice.id + ',it_none')).body.items;
+    eq('items by id: just those that exist', byId.map((i) => i.id).sort().join(), [p.id, rice.id].sort().join());
+    check('with the same units and default as a search', JSON.stringify(byId.find((i) => i.id === p.id).units.map((u) => u.code)) === JSON.stringify((await link('/items?q=parle')).body.items[0].units.map((u) => u.code)) && byId.find((i) => i.id === p.id).sellUnit === (await link('/items?q=parle')).body.items[0].sellUnit);
+    eq('no ids, no items', (await link('/items?ids=')).body.items.length, 0);
     const put = (id, body) => fetch(on.base + '/api/items/' + id, { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const parleBody = { nameEn: parle.nameEn, nameKn: parle.nameKn, units: parle.units, aliases: parle.aliases, racks: {}, reorderAt: {} };
     eq('switching an item off', (await put(parle.id, { ...parleBody, active: false })).status, 200);
@@ -325,9 +330,15 @@ async function main() {
     check('ticks every line', Object.values((await link('/draft', { draftId: 'd_x', lines })).body.ticks).every((t) => t.fetched));
     // Real strokes on a draft line reach the worker, a bad or huge one falls back to the flag.
     const ink = { w: 300, h: 60, strokes: [[10, 10, 50, 40, 90, 20]] };
-    await link('/draft', { draftId: 'd_ink', lines: [{ key: 'h', qty: 1, rate: 5, ink }, { key: 'j', qty: 1, rate: 5, ink: { w: 'x' } }, { key: 'k', qty: 1, rate: 5, ink: { w: 300, h: 60, strokes: Array.from({ length: 300 }, () => Array(40).fill(1)) } }] });
+    await link('/draft', { draftId: 'd_ink', lines: [{ key: 'h', qty: 1, rate: 5, ink }, { key: 'j', qty: 1, rate: 5, ink: { w: 'x' } }, { key: 'k', qty: 1, rate: 5, ink: { w: 300, h: 60, strokes: Array.from({ length: 300 }, () => Array(80).fill(1)) } }] });
     const wi = (await call('/worker/bills')).body.find((b) => b.draftId === 'd_ink');
     check("a draft line's handwriting reaches the pick list", wi && JSON.stringify(wi.lines[0].ink) === JSON.stringify(ink) && !wi.lines[1].ink && !wi.lines[2].ink, JSON.stringify(wi && wi.lines));
+    // One item written on two or three lines: every line of it, none of it dropped (the shop's asking).
+    const ink2 = { w: 300, h: 60, strokes: [[5, 5, 60, 30]] };
+    await link('/draft', { draftId: 'd_ink', lines: [{ key: 'h', qty: 1, rate: 5, ink, moreInk: [ink2, ink] }, { key: 'm', qty: 1, rate: 5, nameEn: 'Rice', moreInk: [{ w: 1, h: 1, strokes: [] }] }] });
+    const wm = (await call('/worker/bills')).body.find((b) => b.draftId === 'd_ink');
+    check('the second and third written lines reach the pick list too', wm && JSON.stringify(wm.lines[0].ink) === JSON.stringify(ink) && JSON.stringify(wm.lines[0].moreInk) === JSON.stringify([ink2, ink]), JSON.stringify(wm && wm.lines[0]));
+    check('an empty second line is not sent on', wm && !wm.lines[1].moreInk, JSON.stringify(wm && wm.lines[1]));
     await link('/draft', { draftId: 'd_ink', closed: true, lines: [] });
     eq('a bad draft is 400', (await link('/draft', { lines: [] })).status, 400);
     eq('a closed draft goes', (await link('/draft', { draftId: 'd_x', closed: true, lines: [] })).status, 200);

@@ -29,12 +29,12 @@ const ADMIN_PIN = '4821';
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stock-purchasing-'));
-  // A spare range, clear of 4100/4200 (running servers) and apitest's 4600-4900.
+  // A spare range, clear of 4100/4200 (running servers); every suite has its own ports (testall.js).
   // Mirrored bills for the price-volatility fact: two changes in 90 days, one older change left out.
   const ago = (d) => new Date(Date.now() - d * 86400_000).toISOString();
   const vb = (id, at, rate) => ({ id, no: Number(id.slice(2)), at, lines: [{ i: 0, name: 'Vol', qty: 1, rate, amount: rate, state: 'typed-match', itemId: 'itm_vol', unit: 'pc' }], total: rate, paid: rate, balance: 0 });
   fs.writeFileSync(path.join(dir, 'inventory.json'), JSON.stringify({ docs: { bills: Object.fromEntries([vb('b_1', ago(200), 5), vb('b_2', ago(20), 10), vb('b_3', ago(10), 12), vb('b_4', ago(5), 10)].map((b) => [b.id, b])) } }));
-  const port = 5300 + Math.floor(Math.random() * 300);
+  const port = 6340 + Math.floor(Math.random() * 30);
   const base = 'http://localhost:' + port;
   const proc = spawn(process.execPath, [path.join(out, 'index.js')], {
     env: { ...process.env, MONGO_URI: '', PORT: String(port), DATA_DIR: dir, JWT_SECRET: 'purchasingtest-secret', SEED_ADMIN_PHONE: ADMIN_PHONE, SEED_ADMIN_PIN: ADMIN_PIN },

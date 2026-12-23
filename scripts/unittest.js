@@ -607,8 +607,135 @@ async function queries(out) {
   check('every write moves the version on', dataVersion() > v0);
 }
 
+/** The shop's records kept in memory (2026-12-23): the database is slowed past 10 GB a week. */
+async function heldStore(out) {
+  const { createFileRepo } = require(path.join(out, 'store', 'file.js'));
+  const { holdInMemory } = require(path.join(out, 'store', 'held.js'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stock-held-'));
+  try {
+    const file = await createFileRepo(dir);
+    const asked = {};
+    let broken = null;
+    // The database, counting what is read from it, and failing when told to.
+    const db = Object.fromEntries(
+      Object.entries(file).map(([k, v]) => [
+        k,
+        typeof v !== 'function' ? v : async (...a) => {
+          asked[k] = (asked[k] ?? 0) + 1;
+          if (broken === k) throw new Error('database gone');
+          return v(...a);
+        },
+      ]),
+    );
+    const fresh = () => { for (const k of Object.keys(asked)) delete asked[k]; };
+    const ink = { w: 300, h: 60, strokes: [[1, 2, 3, 4]] };
+    const bill = (no, extra) => ({ id: String(no), no, at: '2026-12-2' + no + 'T10:00:00Z', hasInk: true, lines: [{ i: 0, ink, moreInk: [ink], inked: true, state: 'to-confirm' }, { i: 1, name: 'Sugar', state: 'typed' }], ...extra });
+    const item = (id, nameEn) => ({ id, nameEn, nameKn: '', active: true, racks: {}, units: [{ code: 'pc', label: 'Piece', labelKn: '', perBase: 1, price: 5 }] });
+    await file.putDocs('bills', [bill(1), bill(2), bill(3, { hasInk: false, lines: [{ i: 0, name: 'Rice', state: 'typed' }] })]);
+    await file.putDoc('transfers', { id: 't1', no: 1, status: 'sent' });
+    await file.saveItem(item('i1', 'Sugar'));
+    await file.setStock('i1', 'shop', 10);
+
+    const held = holdInMemory(db);
+    check('held: before it is filled, reads go to the database', (await held.listDocs('bills')).length === 3 && asked.listDocs === 1 && !held.held().length);
+    await held.fill();
+    check('held: every record but the photos is in memory', held.held().includes('bills') && held.held().includes('items') && held.held().includes('stock') && held.held().includes('stockmoves') && !held.held().includes('deliveryPhotos'), held.held().join());
+    fresh();
+    const list = await held.listDocs('bills', { sort: { no: -1 }, limit: 2, omit: ['lines.ink', 'lines.moreInk'] });
+    check('held: the bills list asks the database nothing', list.map((b) => b.no).join() === '3,2' && !list[1].lines[0].ink && list[1].lines[0].inked === true && !asked.listDocs, JSON.stringify(asked));
+    check('held: nor do items, stock, moves and transfers', (await held.listItems())[0].nameEn === 'Sugar' && (await held.listStock())[0].qty === 10 && (await held.listMoves({})).length === 0 && (await held.listDocs('transfers', { status: ['sent'] })).length === 1 && Object.keys(asked).length === 0, JSON.stringify(asked));
+    list[0].no = 99;
+    check('held: what comes out is a copy', (await held.listDocs('bills', { filter: { no: 3 }, fields: ['no'] })).length === 1);
+
+    // Handwriting is fetched only when somebody looks at it, and then kept.
+    const inked = await held.getDoc('bills', '1');
+    check('held: a whole bill has its writing, both lines of it', JSON.stringify(inked.lines[0].ink) === JSON.stringify(ink) && inked.lines[0].moreInk.length === 1 && asked.getDoc === 1);
+    await held.getDoc('bills', '1');
+    check('held: and is read once', asked.getDoc === 1);
+    check('held: a bill with no writing is whole already', (await held.getDoc('bills', '3')).lines[0].name === 'Rice' && asked.getDoc === 1);
+    const both = await held.listDocs('bills', { filter: { no: [1, 2] }, fields: ['no', 'lines'] });
+    check('held: a list wanting the writing reads only the bills missing it', both.length === 2 && both.every((b) => b.lines[0].ink) && asked.listDocs === 1, JSON.stringify(asked));
+    check('held: a bill that is not there is null, without asking', (await held.getDoc('bills', '77')) === null && asked.getDoc === 1);
+
+    // Writes: the database first, then the copy.
+    fresh();
+    const b2 = await held.getDoc('bills', '2');
+    b2.lines[0].state = 'confirmed';
+    await held.putDoc('bills', b2);
+    b2.lines[0].state = 'changed in hand';
+    check('held: a write is in the database and in memory', (await file.getDoc('bills', '2')).lines[0].state === 'confirmed' && (await held.listDocs('bills', { filter: { no: 2 }, omit: ['lines.ink', 'lines.moreInk'] }))[0].lines[0].state === 'confirmed' && !asked.listDocs);
+    check('held: with its writing kept', !!(await file.getDoc('bills', '2')).lines[0].ink && !!(await held.getDoc('bills', '2')).lines[0].ink);
+    await Promise.all(Array.from({ length: 20 }, () => held.incStock('i1', 'shop', -0.5)));
+    check('held: many counts at once add up, here and there', (await held.listStock(['i1']))[0].qty === 0 && (await file.listStock(['i1']))[0].qty === 0);
+    const mv = (key) => ({ id: key, key, at: '2026-12-23T10:00:00Z', kind: 'sale', itemId: 'i1', qty: 1, from: 'shop', ref: '', by: 'p' });
+    check('held: the same move twice counts once', (await held.insertMove(mv('a'))) === true && (await held.insertMove(mv('a'))) === false && (await held.listMoves({ itemId: 'i1' })).length === 1);
+    await held.saveItem(item('i2', 'Rice'));
+    await held.saveItem(item('i1', 'Jaggery'));
+    fresh();
+    check('held: a saved item shows at once, in its old place', (await held.listItems()).map((i) => i.nameEn).join() === 'Jaggery,Rice' && (await held.getItem('i1')).nameEn === 'Jaggery' && !asked.listItems);
+    await held.deleteDoc('transfers', 't1');
+    check('held: a deleted record is gone', (await held.listDocs('transfers')).length === 0 && (await file.listDocs('transfers')).length === 0);
+
+    // A write that fails may still have reached the database: read it again rather than guess.
+    broken = 'putDoc';
+    const b1 = await held.getDoc('bills', '1');
+    const err = await held.putDoc('bills', { ...b1, customer: { name: 'Never saved' } }).then(() => null, (e) => e);
+    broken = null;
+    check('held: a failed write is told to whoever asked for it', err && err.message === 'database gone');
+    check('held: and the list is not left wrong', !(await held.listDocs('bills', { filter: { no: 1 } }))[0].customer);
+    await held.fill();
+    check('held: it is in memory again after', held.held().includes('bills'));
+
+    // A read that overlaps a write is made again, so nothing written meanwhile is lost.
+    const slow = holdInMemory({ ...file, listDocs: async (c, f) => { const r = await file.listDocs(c, f); await new Promise((ok) => setTimeout(ok, 15)); return r; } });
+    const filling = slow.fill();
+    await new Promise((ok) => setTimeout(ok, 5));
+    for (let i = 0; i < 12; i++) await slow.putDoc('transfers', { id: 'w' + i, no: i, status: 'sent' });
+    await filling;
+    await slow.fill();
+    check('held: records written while it was being read are there', (await slow.listDocs('transfers')).length === 12, String((await slow.listDocs('transfers')).length));
+
+    // A restore replaces everything underneath.
+    const dump = await held.dumpAll();
+    dump.bills = [bill(9)];
+    await held.restoreAll(dump);
+    check('held: after a restore the old records are gone', (await held.listDocs('bills')).map((b) => b.no).join() === '9' && (await held.getDoc('bills', '1')) === null);
+    await held.fill();
+    check('held: and the new ones are in memory', (await held.listDocs('bills')).map((b) => b.no).join() === '9' && held.held().includes('bills'));
+    await held.eraseAll();
+    check('held: erasing leaves nothing', (await held.listDocs('bills')).length === 0 && (await held.listItems()).length === 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Which bills the worker sees: the open ones, and one saved while it was being fetched. */
+function drafts(out) {
+  const D = require(path.join(out, 'billing', 'drafts.js'));
+  const now = Date.now();
+  const lines = [{ key: 'a', nameEn: 'Sugar', nameKn: '', qty: 1, rate: 46 }, { key: 'b', nameEn: 'Rice', nameKn: '', qty: 1, rate: 60 }];
+  const bill = (no, a, b) => ({ no, lines: [{ fetched: a }, { fetched: b }] });
+  D.putDraft({ draftId: 'w1', customerName: '', lines }, now);
+  D.takeDraft('w1', 501, now);
+  check('worker: a bill nobody was fetching goes when it is saved', !D.stillWalked([bill(501, false, false)], now).length && !D.walkedNos().includes(501));
+  D.putDraft({ draftId: 'w2', customerName: '', lines }, now);
+  D.tickDraft('w2', 0, true, now);
+  D.putDraft({ draftId: 'w2', customerName: '', lines }, now + 1000);
+  D.takeDraft('w2', 502, now + 2000);
+  check('worker: one half fetched stays when it is saved', D.stillWalked([bill(501, false, false), bill(502, true, false)], now + 3000).map((b) => b.no).join() === '502');
+  check('worker: finished, it shows done for a minute', D.stillWalked([bill(502, true, true)], now + 4000).length === 1 && D.stillWalked([bill(502, true, true)], now + 4000 + D.WALK_DONE_MS + 1).length === 0);
+  D.putDraft({ draftId: 'w3', customerName: '', lines }, now);
+  D.tickDraft('w3', 0, true, now);
+  D.takeDraft('w3', 503, now);
+  check('worker: never finished, it goes after half an hour', D.stillWalked([bill(503, true, false)], now + D.WALK_MS + 1).length === 0 && !D.walkedNos().includes(503));
+  D.putDraft({ draftId: 'w4', customerName: '', lines }, now);
+  D.tickDraft('w4', null, true, now);
+  D.takeDraft('w4', 504, now);
+  check('worker: a bill already fetched whole goes when it is saved', !D.walkedNos().includes(504));
+}
+
 async function ledger() {
-  const out = path.join(__dirname, '..', '.test-build');
+  const out = path.join(__dirname, '..', '.test-build-unit');
   execSync('npx tsc -p server/tsconfig.json --outDir ' + JSON.stringify(out), { cwd: path.join(__dirname, '..'), stdio: 'inherit' });
   const { createFileRepo } = require(path.join(out, 'store', 'file.js'));
   const { post, reconcile } = require(path.join(out, 'posting.js'));
@@ -623,6 +750,8 @@ async function ledger() {
     check('no bills at all is quiet', pollDelay([], 0, now) === POLL_IDLE_MS);
   }
   await queries(out);
+  await heldStore(out);
+  drafts(out);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stock-unit-'));
   try {
     const repo = await createFileRepo(dir);

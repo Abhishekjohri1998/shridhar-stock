@@ -82,8 +82,8 @@ export function ConfirmPage() {
     setNewestState(v);
   };
   const order = newest ? 'new' : 'old';
-  const { value, error } = useLoad(() => http.get<Pending[]>('/admin/confirm?order=' + order + '&limit=' + Math.min(100, want.current)), [version, live, order]);
-  const { value: waiting } = useLoad(() => http.get<{ bills: number; lines: number }>('/admin/confirm/count'), [version, live]);
+  const { value, error } = useLoad(() => http.get<Pending[]>('/admin/confirm?order=' + order + '&limit=' + Math.min(100, want.current)), [version, live, order], 'confirm.' + order);
+  const { value: waiting } = useLoad(() => http.get<{ bills: number; lines: number }>('/admin/confirm/count'), [version, live], 'confirm.count');
   // Pages added by "Load more", after the first reply; dropped when the list reloads.
   const [more, setMore] = useState<Pending[]>([]);
   const [moreDone, setMoreDone] = useState(false);

@@ -21,6 +21,8 @@ export interface DraftLine {
   stockItemId?: string;
   /** The line is handwritten at the counter: there is no typed name to show. */
   ink?: boolean | Ink;
+  /** What was written on the second and third lines of the same item. */
+  moreInk?: Ink[];
   /** Billing's given tick and when it last changed there. */
   given?: boolean;
   givenAt?: number;
@@ -34,9 +36,13 @@ export interface Draft {
   customerName: string;
   updatedAt: number;
   lines: DraftLine[];
+  /** A worker ticked something on it here: someone is fetching this bill. */
+  walked?: boolean;
+  /** The demo's own, which nobody sends again: never dropped for going quiet. */
+  demo?: boolean;
 }
 
-export type DraftInput = Omit<Draft, 'updatedAt' | 'lines'> & { closed?: boolean; lines: Omit<DraftLine, 'fetched' | 'at'>[] };
+export type DraftInput = Omit<Draft, 'updatedAt' | 'lines' | 'walked'> & { closed?: boolean; lines: Omit<DraftLine, 'fetched' | 'at'>[] };
 
 const drafts = new Map<string, Draft>();
 
@@ -44,7 +50,7 @@ const drafts = new Map<string, Draft>();
 function prune(now = Date.now()): boolean {
   let gone = false;
   for (const [id, d] of drafts) {
-    if (now - d.updatedAt > DRAFT_TTL_MS) {
+    if (!d.demo && now - d.updatedAt > DRAFT_TTL_MS) {
       drafts.delete(id);
       gone = true;
     }
@@ -52,7 +58,7 @@ function prune(now = Date.now()): boolean {
   return gone;
 }
 
-setInterval(() => prune() && emit('bills'), 60_000).unref();
+setInterval(() => prune() && emit('drafts'), 60_000).unref();
 
 export type Ticks = Record<string, { fetched: boolean; at: number }>;
 
@@ -71,7 +77,7 @@ export function putDraft(input: DraftInput, now = Date.now()): Ticks {
   const before = drafts.get(input.draftId);
   if (input.closed) {
     drafts.delete(input.draftId);
-    emit('bills');
+    emit('drafts');
     return ticksOf(before);
   }
   const old = new Map((before?.lines ?? []).map((l) => [l.key, l]));
@@ -82,9 +88,9 @@ export function putDraft(input: DraftInput, now = Date.now()): Ticks {
     if (givenAt > prev.at) return { ...l, fetched: !!l.given, at: givenAt };
     return { ...l, fetched: prev.fetched, at: prev.at };
   });
-  const d: Draft = { draftId: input.draftId, customerName: input.customerName ?? '', updatedAt: now, lines };
+  const d: Draft = { draftId: input.draftId, customerName: input.customerName ?? '', updatedAt: now, lines, ...(before?.walked ? { walked: true } : {}), ...(input.demo ? { demo: true } : {}) };
   drafts.set(d.draftId, d);
-  emit('bills');
+  emit('drafts');
   return ticksOf(d);
 }
 
@@ -103,13 +109,41 @@ export function tickDraft(draftId: string, i: number | null, fetched: boolean, n
     l.fetched = fetched;
     l.at = now;
   }
-  emit('bills');
+  d.walked = true;
+  emit('drafts');
   return true;
 }
 
-/** The draft a saved bill came from, removed: the bill's mirror takes its place and its ticks. */
-export function takeDraft(draftId: string): Draft | undefined {
+/** How long a bill saved while a worker was fetching it stays on the pick list, unfinished. */
+export const WALK_MS = 30 * 60_000;
+/** And how long once its last line is ticked: long enough to see it done, or undo a slip. */
+export const WALK_DONE_MS = 60_000;
+/** Saved bills a worker had begun fetching, by number, and until when each is still shown. */
+const walks = new Map<number, number>();
+
+/**
+ * The draft a saved bill came from, removed: the bill's mirror takes its place and its ticks. If a
+ * worker had begun fetching it, the saved bill (`no`) stays on the pick list until that is done.
+ */
+export function takeDraft(draftId: string, no?: number, now = Date.now()): Draft | undefined {
   const d = drafts.get(draftId);
   drafts.delete(draftId);
+  if (d?.walked && no && d.lines.some((l) => !l.fetched)) walks.set(no, now + WALK_MS);
   return d;
+}
+
+/** The saved bills still being fetched, of `bills`; everything else a worker need not see. */
+export function stillWalked<B extends { no: number; lines: { fetched?: boolean }[] }>(bills: B[], now = Date.now()): B[] {
+  for (const [no, until] of walks) if (until <= now) walks.delete(no);
+  return bills.filter((b) => {
+    const until = walks.get(b.no);
+    if (until == null) return false;
+    if (b.lines.every((l) => l.fetched)) walks.set(b.no, Math.min(until, now + WALK_DONE_MS));
+    return true;
+  });
+}
+
+/** The saved bills to look up at all: most of the day there are none. */
+export function walkedNos(): number[] {
+  return [...walks.keys()];
 }

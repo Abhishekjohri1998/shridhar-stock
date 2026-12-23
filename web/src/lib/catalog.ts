@@ -1,14 +1,29 @@
 import { useEffect, useState } from 'react';
 import { describeQty, pickName, type Item, type Lang, type Location } from '@stock/core';
 import { api } from './api';
+import { lastSeen, remember } from './seen';
 
 /** Items and places, for the admin screens that show names next to ids. */
 export function useCatalog(version = 0) {
-  const [items, setItems] = useState<Map<string, Item>>(new Map());
-  const [locs, setLocs] = useState<Location[]>([]);
+  // The names shown last time at once, then the fresh ones.
+  const [items, setItems] = useState<Map<string, Item>>(() => lastSeen<Map<string, Item>>('catalog.items') ?? new Map());
+  const [locs, setLocs] = useState<Location[]>(() => lastSeen<Location[]>('catalog.locs') ?? []);
   useEffect(() => {
-    api.items(true).then((list) => setItems(new Map(list.map((i) => [i.id, i])))).catch(() => undefined);
-    api.locations().then(setLocs).catch(() => undefined);
+    api
+      .items(true)
+      .then((list) => {
+        const map = new Map(list.map((i) => [i.id, i]));
+        remember('catalog.items', map);
+        setItems(map);
+      })
+      .catch(() => undefined);
+    api
+      .locations()
+      .then((list) => {
+        remember('catalog.locs', list);
+        setLocs(list);
+      })
+      .catch(() => undefined);
   }, [version]);
   return { items, locs };
 }

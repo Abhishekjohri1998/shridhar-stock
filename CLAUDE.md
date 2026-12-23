@@ -101,6 +101,22 @@ waits for the client's explicit yes. That covers:
     (`picked` in `store/types.ts`, as Mongo's projection). Confirm counts read only `lines.state`;
     `/admin/list-facts` reads a few bill fields and is cached 10 min, refreshed behind
     (`listFacts` in `purchasing.ts`); Inventory shows the list without waiting for the facts.
+- **2026-12-23, speed, and the worker's list:**
+  - **Why it was slow:** the free Atlas cluster is throttled to about 100 KB/s once it has sent 10 GB in
+    a week, and every screen and sync read the same few MB again. `server/src/store/held.ts` keeps every
+    record but `deliveryPhotos` in memory, filled at start (handwriting only of the last 400 bills
+    used); writes go to the database first. So only
+    ONE server may write to a database: a second one's changes are not seen until a restart.
+  - **'drafts' is its own event** (`events.ts`): each stroke at the counter used to reload Bills, Home
+    and Reports.
+  - **Worker's list: bills open at the counter only,** plus a saved bill someone had begun fetching
+    (`walked`/`takeDraft` in `billing/drafts.ts`: up to 30 min, a minute after its last tick).
+  - **Handwriting over two lines:** a draft line carries `moreInk`, every row of it
+    (`DRAFT_INK_NUMBERS` 20000 per draft, above the 40 KB billing sends).
+  - **Long lists** are drawn and read a page at a time (`components/More.tsx`, `?limit=`).
+  - **`GET /billing-link/items?ids=`**: units of items already on a bill, for billing's colours.
+  - **`npm test` runs the suites side by side** (`scripts/testall.js`, 4 at a time, about 4 minutes;
+    `node scripts/testall.js role api` for some). Each has its own `.test-build-<name>` and ports.
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.

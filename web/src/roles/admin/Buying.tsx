@@ -6,6 +6,7 @@ import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
 import { statusWord } from '../../lib/words';
 import { Empty, Loading, Money, Select, Status, Tabs, useBi, when, Table } from '../../components/ui';
+import { MoreRows, Paged } from '../../components/More';
 import { ShareButtons } from '../../components/ShareButtons';
 import { AllotTab, ArrivingTab } from './Arrivals';
 import { BillLine, ChecklistList, CONDITION_WORDS, deleteChecklist, deletePurchase, PaymentForm, PaymentsList, SupplierHistory, useCarriers } from './VendorHistory';
@@ -100,7 +101,7 @@ export function PurchasesPage() {
   const live = useLive('pos');
   const [tab, setTab] = useState<'open' | 'all' | 'suppliers'>('open');
   const [step, setStep] = useState<'order' | 'allot' | 'arriving'>('order');
-  const [shown, setShown] = useState(30);
+  const [shown, setShown] = useState(20);
   const { value, error } = useLoad(async () => {
     const [page, sups, locs] = await Promise.all([
       http.get<Page>('/admin/pos?limit=' + shown + (tab === 'open' ? '&open=1' : '')),
@@ -108,7 +109,7 @@ export function PurchasesPage() {
       api.locations(),
     ]);
     return { page, sups, locs: locs.filter((l) => l.active) };
-  }, [version, live, tab, shown]);
+  }, [version, live, tab, shown], 'orders.' + (tab === 'open' ? 'open' : 'all') + '.' + shown);
   const carriers = useCarriers();
   const [making, setMaking] = useState(params.get('new') === 'buy');
   const [err, setErr] = useState('');
@@ -284,11 +285,7 @@ export function PurchasesPage() {
           {value.page.orders.map((p) => (
             <OrderCard key={p.id + ':' + p.status + ':' + (p.receipts ?? 0)} p={p} carriers={carriers} reload={(m) => { setNote(m); setVersion((v) => v + 1); }} supplier={value.sups.find((s) => s.id === p.supplierId)} items={items} locs={value.locs} lang={lang} act={act} />
           ))}
-          {value.page.next != null && (
-            <button className="btn" onClick={() => setShown((n) => n + 30)}>
-              {bi('Show more', 'ಇನ್ನಷ್ಟು ತೋರಿಸಿ')} ({value.page.total - value.page.orders.length})
-            </button>
-          )}
+          <MoreRows more={value.page.next != null} shown={value.page.orders.length} total={value.page.total} showMore={() => setShown(value.page.orders.length + 20)} />
         </>
       )}
       </>
@@ -1134,7 +1131,7 @@ function Suppliers({ sups, onDone }: { sups: Supplier[]; onDone: () => void }) {
       </button>
       {openId === 'new' && <SupplierForm s={null} onDone={done} />}
       {sups.length === 0 && <Empty>{bi('No suppliers yet.', 'ಇನ್ನೂ ಸರಬರಾಜುದಾರರಿಲ್ಲ.')}</Empty>}
-      {sups.map((s) => (
+      <Paged items={sups}>{(page) => page.map((s) => (
         <div key={s.id}>
           <div className={'card clickable' + (openId === s.id ? ' on' : '')} aria-expanded={openId === s.id} onClick={() => setOpenId(openId === s.id ? null : s.id)}>
             <span className="name">{s.name}</span>{' '}
@@ -1169,7 +1166,7 @@ function Suppliers({ sups, onDone }: { sups: Supplier[]; onDone: () => void }) {
           {openId === s.id && <SupplierForm key={s.id} s={s} onDone={done} />}
           {openId === s.id && <SupplierHistory supplierId={s.id} />}
         </div>
-      ))}
+      ))}</Paged>
     </div>
   );
 }

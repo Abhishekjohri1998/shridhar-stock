@@ -12,7 +12,7 @@ export const workerTour = tour('worker', ['Pick list', 'ಪಟ್ಟಿ'], [
   step(
     undefined,
     ['Your pick list', 'ನಿಮ್ಮ ಪಟ್ಟಿ'],
-    ['Each bill from the counter, as soon as it is made.', 'ಕೌಂಟರ್‌ನ ಪ್ರತಿ ಬಿಲ್, ಮಾಡಿದ ತಕ್ಷಣ.'],
+    ['The bills open at the counter, as they are written.', 'ಕೌಂಟರ್‌ನಲ್ಲಿ ತೆರೆದಿರುವ ಬಿಲ್‌ಗಳು, ಬರೆಯುತ್ತಿದ್ದಂತೆ.'],
     ['Its lines are grouped by rack, so you walk the shop once.', 'ಸಾಲುಗಳು ರ‍್ಯಾಕ್ ಪ್ರಕಾರ ಗುಂಪು, ಅಂಗಡಿಯಲ್ಲಿ ಒಮ್ಮೆ ಸುತ್ತಿದರೆ ಸಾಕು.'],
     ['Tap Next to see each part.', 'ಪ್ರತಿ ಭಾಗ ನೋಡಲು ಮುಂದೆ ಒತ್ತಿ.'],
   ),
@@ -25,15 +25,15 @@ export const workerTour = tour('worker', ['Pick list', 'ಪಟ್ಟಿ'], [
   ),
   step(
     'worker-bills',
-    ['Today’s bills', 'ಇಂದಿನ ಬಿಲ್‌ಗಳು'],
-    ['One button per bill: number, customer, how many fetched.', 'ಪ್ರತಿ ಬಿಲ್‌ಗೆ ಒಂದು ಗುಂಡಿ: ಸಂಖ್ಯೆ, ಗ್ರಾಹಕ, ಎಷ್ಟು ತಂದಿದೆ.'],
-    ['“Being written” is a bill still open at the counter: you can start early.', '“ಬರೆಯಲಾಗುತ್ತಿದೆ” ಎಂದರೆ ಕೌಂಟರ್‌ನಲ್ಲಿ ಇನ್ನೂ ತೆರೆದ ಬಿಲ್: ಮೊದಲೇ ಶುರು ಮಾಡಬಹುದು.'],
+    ['Open bills', 'ತೆರೆದ ಬಿಲ್‌ಗಳು'],
+    ['One button per open bill: the customer, and how many are fetched.', 'ತೆರೆದ ಪ್ರತಿ ಬಿಲ್‌ಗೆ ಒಂದು ಗುಂಡಿ: ಗ್ರಾಹಕ, ಎಷ್ಟು ತಂದಿದೆ.'],
+    ['A bill leaves when it is saved. One you had begun fetching stays, with its number, until you finish.', 'ಉಳಿಸಿದಾಗ ಬಿಲ್ ಇಲ್ಲಿಂದ ಹೋಗುತ್ತದೆ. ನೀವು ತರಲು ಶುರು ಮಾಡಿದ ಬಿಲ್ ಮುಗಿಯುವವರೆಗೆ ಸಂಖ್ಯೆಯೊಂದಿಗೆ ಇರುತ್ತದೆ.'],
     ['That bill opens below.', 'ಆ ಬಿಲ್ ಕೆಳಗೆ ತೆರೆಯುತ್ತದೆ.'],
   ),
   step(
     'worker-bill',
     ['The bill', 'ಬಿಲ್'],
-    ['Bill number and customer.', 'ಬಿಲ್ ಸಂಖ್ಯೆ ಮತ್ತು ಗ್ರಾಹಕ.'],
+    ['“Being written”, and the customer.', '“ಬರೆಯಲಾಗುತ್ತಿದೆ”, ಮತ್ತು ಗ್ರಾಹಕ.'],
     ['New bills come in by themselves; you never refresh.', 'ಹೊಸ ಬಿಲ್‌ಗಳು ತಾನಾಗಿ ಬರುತ್ತವೆ; ರಿಫ್ರೆಶ್ ಬೇಡ.'],
     ['Nothing: it is the heading.', 'ಏನೂ ಇಲ್ಲ: ಇದು ತಲೆಬರಹ.'],
   ),
@@ -55,7 +55,7 @@ export const workerTour = tour('worker', ['Pick list', 'ಪಟ್ಟಿ'], [
     'worker-rack',
     ['One rack', 'ಒಂದು ರ‍್ಯಾಕ್'],
     ['📍 the rack, then everything on this bill kept there.', '📍 ರ‍್ಯಾಕ್, ನಂತರ ಈ ಬಿಲ್‌ನಲ್ಲಿ ಅಲ್ಲಿರುವ ಎಲ್ಲ.'],
-    ['Handwritten lines show the writing itself.', 'ಕೈಬರಹದ ಸಾಲುಗಳಲ್ಲಿ ಬರಹವೇ ಕಾಣುತ್ತದೆ.'],
+    ['Handwritten lines show the writing itself, both lines of it when it was written on two.', 'ಕೈಬರಹದ ಸಾಲುಗಳಲ್ಲಿ ಬರಹವೇ ಕಾಣುತ್ತದೆ; ಎರಡು ಸಾಲಿನಲ್ಲಿ ಬರೆದಿದ್ದರೆ ಎರಡೂ.'],
     ['Nothing on the card; tick each line instead.', 'ಕಾರ್ಡ್ ಒತ್ತಿದರೆ ಏನೂ ಇಲ್ಲ; ಪ್ರತಿ ಸಾಲು ಟಿಕ್ ಮಾಡಿ.'],
   ),
   step(

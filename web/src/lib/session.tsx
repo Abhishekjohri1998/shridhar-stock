@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { makeT, type Lang, type Person, type T } from '@stock/core';
-import { api, hasToken, setToken, whenSignedOut } from './api';
+import { api, ApiError, hasToken, setToken, whenSignedOut } from './api';
+import { lastSeen, remember } from './seen';
 import { APP_SESSION_EVENT } from './inApp';
 
 interface Session {
@@ -93,17 +94,37 @@ export function useSession(): Session {
   return s;
 }
 
-/** A small loader: runs `load`, keeps the result, the error, and a way to run it again. */
-export function useLoad<V>(load: () => Promise<V>, deps: unknown[] = []) {
-  const [value, setValue] = useState<V | null>(null);
+/**
+ * A small loader: runs `load`, keeps the result, the error, and a way to run it again.
+ *
+ * `keep` names a list that may show what it last held while the fresh answer comes (lib/seen.ts):
+ * for screens that are read, never for one whose boxes are filled from the answer. A blink of the
+ * shop's internet never takes away what is on the screen: only a first load that fails says so.
+ */
+export function useLoad<V>(load: () => Promise<V>, deps: unknown[] = [], keep?: string) {
+  const [value, setValue] = useState<V | null>(() => lastSeen<V>(keep));
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
+  const has = useRef(value != null);
   useEffect(() => {
     let live = true;
     setError('');
+    const last = lastSeen<V>(keep);
+    if (last != null) {
+      has.current = true;
+      setValue(last);
+    }
     load()
-      .then((v) => live && setValue(v))
-      .catch((e: Error) => live && setError(e.message));
+      .then((v) => {
+        if (!live) return;
+        if (keep != null && v != null) remember(keep, v);
+        has.current = v != null;
+        setValue(v);
+      })
+      .catch((e: Error) => {
+        const blink = e instanceof ApiError && (e.status === 0 || e.status >= 500);
+        if (live && !(blink && has.current)) setError(e.message);
+      });
     return () => {
       live = false;
     };

@@ -21,7 +21,7 @@ import { unitRoutes } from './routes/units';
 import { startLink } from './billing/link';
 import { markInk } from './billing/sync';
 import { cleanStaleLoadLines } from './orderLoads';
-import { seedDemo } from './demo/seed';
+import { demoDrafts, seedDemo } from './demo/seed';
 import { ensureShop, seedAdmin } from './setup';
 import { getRepo, initRepo } from './store';
 
@@ -37,6 +37,7 @@ async function main(): Promise<void> {
     await seedDemo(repo);
     console.log('[demo] sample data loaded');
   }
+  if (env.demo) demoDrafts();
   await ensureShop(repo);
   await seedAdmin(repo);
 
