@@ -117,6 +117,9 @@ waits for the client's explicit yes. That covers:
   - **`GET /billing-link/items?ids=`**: units of items already on a bill, for billing's colours.
   - **`npm test` runs the suites side by side** (`scripts/testall.js`, 4 at a time, about 4 minutes;
     `node scripts/testall.js role api` for some). Each has its own `.test-build-<name>` and ports.
+- **2026-12-24, "Save, fill in the rest later" on every item,** one saved before too. `formToLaterInput`
+  takes the item as it was (`before`): a name, pack size or price box left empty keeps the saved value,
+  so a price is not lost and a unit with stock behind it is not dropped; a new unit with no price is 0.
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.

@@ -156,9 +156,31 @@ export function formToInput(f: ItemForm, active?: boolean): ItemInput {
  * it saves, and marked to come back to. A first unit with no name is pc; a price left blank is 0;
  * another unit with no name or pack size is left off; half-typed price slabs and levels are dropped.
  * Only the name is needed.
+ *
+ * `before` is the item being edited (2026-12-24, the shop's asking: saved items had no such button).
+ * A name, pack size or price left blank on a unit it already had stays as it was saved: a price is
+ * not lost, and a unit with stock and bills behind it is not dropped, because a box was empty.
  */
-export function formToLaterInput(f: ItemForm, active?: boolean): ItemInput {
-  const input = formToInput({ ...f, lowQty: Number.isFinite(Number(f.lowQty)) ? f.lowQty : '' }, active);
+export function formToLaterInput(f: ItemForm, active?: boolean, before?: Item | null): ItemInput {
+  const codesTyped = new Set(f.units.map((u) => u.code.trim()));
+  const form = !before ? f : {
+    ...f,
+    units: f.units.map((u, i) => {
+      const code = u.code.trim();
+      // A name box emptied: the unit that stood in this row, while no row was added or taken away.
+      const inRow = !code && f.units.length === before.units.length ? before.units[i] : undefined;
+      const was = code ? before.units.find((x) => x.code === code) : inRow && !codesTyped.has(inRow.code) ? inRow : undefined;
+      if (!was) return u;
+      const size = Number(u.perBase);
+      return {
+        ...u,
+        code: code ? u.code : was.code,
+        perBase: u.perBase.trim() !== '' && Number.isInteger(size) && size >= 1 ? u.perBase : String(was.perBase),
+        price: u.price.trim() !== '' && Number.isFinite(Number(u.price)) && Number(u.price) >= 0 ? u.price : String(was.price),
+      };
+    }),
+  };
+  const input = formToInput({ ...form, lowQty: Number.isFinite(Number(f.lowQty)) ? f.lowQty : '' }, active);
   const fine = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
   const units = input.units
     .filter((u, i) => i === 0 || (String(u.code ?? '').trim() !== '' && Number.isInteger(u.perBase) && u.perBase >= 1))

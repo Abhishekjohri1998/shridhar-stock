@@ -199,6 +199,8 @@ async function main() {
     eq('an item saved to fill in later is marked', laterItem.needsDetails, true);
     const filled = await (await put(laterItem.id, { nameEn: 'Later soap', nameKn: '', units: [{ code: 'pc', label: 'pc', labelKn: '', perBase: 1, price: 25 }], aliases: [], racks: {} })).json();
     check('an ordinary save clears the mark', filled.units[0].price === 25 && !filled.needsDetails, JSON.stringify(filled));
+    const again = await (await put(laterItem.id, { nameEn: 'Later soap', nameKn: '', units: [{ code: 'pc', label: 'pc', labelKn: '', perBase: 1, price: 25 }, { code: 'box', label: 'Box', labelKn: '', perBase: 12, price: 0 }], aliases: [], racks: {}, needsDetails: true })).json();
+    check('a saved item can be marked to fill in later again (2026-12-24)', again.needsDetails === true && again.id === laterItem.id && again.units.length === 2, JSON.stringify(again));
 
     // ---- barcodes: a scan at the counter
     {

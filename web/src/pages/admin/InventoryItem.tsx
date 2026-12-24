@@ -274,7 +274,7 @@ function ItemDetails({
     try {
       // "Fill in the rest later": only the name is needed, and the item is marked to come back to.
       const input = later
-        ? formToLaterInput(withPendingAlias(form, pendingAlias), active)
+        ? formToLaterInput(withPendingAlias(form, pendingAlias), active, item)
         : formToInput(withPendingAlias(form, pendingAlias), active);
       if (autoKn && form.nameKn.trim() && form.nameKn.trim() !== autoKn) {
         const taught = learnedFrom(form.nameEn, form.nameKn, learned);
@@ -325,18 +325,17 @@ function ItemDetails({
       <button className="btn primary" disabled={busy}>
         {t('common.save')}
       </button>
-      {(!item || item.needsDetails) && (
-        <button
-          type="button"
-          className="btn"
-          disabled={busy || (!form.nameEn.trim() && !form.nameKn.trim())}
-          onClick={() => save(null, undefined, true)}
-          title={bi('Only the name is needed now; the item waits under Inventory -> To fill in.', 'ಈಗ ಹೆಸರು ಸಾಕು; ಸಾಮಾನು ಇನ್ವೆಂಟರಿ -> ತುಂಬಬೇಕಾದವು ಅಡಿ ಕಾಯುತ್ತದೆ.')}
-          data-testid="save-later"
-        >
-          {bi('Save, fill in the rest later', 'ಉಳಿಸಿ, ಉಳಿದದ್ದು ಆಮೇಲೆ')}
-        </button>
-      )}
+      {/* On every item, one saved before too (2026-12-24): half its prices may still be to come. */}
+      <button
+        type="button"
+        className="btn"
+        disabled={busy || (!form.nameEn.trim() && !form.nameKn.trim())}
+        onClick={() => save(null, undefined, true)}
+        title={bi('Only the name is needed now; the item waits under Inventory -> To fill in.', 'ಈಗ ಹೆಸರು ಸಾಕು; ಸಾಮಾನು ಇನ್ವೆಂಟರಿ -> ತುಂಬಬೇಕಾದವು ಅಡಿ ಕಾಯುತ್ತದೆ.')}
+        data-testid="save-later"
+      >
+        {bi('Save, fill in the rest later', 'ಉಳಿಸಿ, ಉಳಿದದ್ದು ಆಮೇಲೆ')}
+      </button>
       <button type="button" className="btn" onClick={() => nav('/admin/inventory' + (startCategory ? '?sort=category&cat=' + encodeURIComponent(startCategory) : ''))}>
         {item ? bi('Back to the list', 'ಪಟ್ಟಿಗೆ ಹಿಂದೆ') : t('common.cancel')}
       </button>

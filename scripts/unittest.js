@@ -1500,6 +1500,29 @@ async function ledger() {
   check('fill in later: an ordinary save carries no mark', whole.ok && !('needsDetails' in whole.value), JSON.stringify(whole));
   check('fill in later: still needs a name', !C.checkItem(C.formToLaterInput(C.blankItemForm())).ok);
 
+  // On an item saved before (2026-12-24): the shop's Akki Nuchhu, a Kg just added with no price yet.
+  const nuchhu = {
+    id: 'it_n', nameEn: 'Akki Nuchhu 55rs', nameKn: 'ಅಕ್ಕಿ ನುಚ್ಚು 55rs', active: true, updatedAt: '', aliases: [], racks: {}, defaultUnit: 'Bag',
+    units: [{ code: 'Gm', label: 'Gm', labelKn: '', perBase: 1, price: 0.05 }, { code: 'Bag', label: 'Bag', labelKn: '', perBase: 50000, price: 2400, cost: 2300, barcodes: ['8909081007804'] }],
+  };
+  const nf = C.itemToForm(nuchhu);
+  const withKg = { ...nf, sellUnit: 'Kg', units: [...nf.units, { ...C.blankUnit(false), code: 'Kg', label: 'Kg', perBase: '1000' }] };
+  check('later, a saved item: an ordinary save asks for the price', !C.checkItem(C.formToInput(withKg)).ok);
+  const kg = C.checkItem(C.formToLaterInput(withKg, undefined, nuchhu));
+  check('later, a saved item: it saves, the new unit at 0, marked', kg.ok && kg.value.needsDetails === true && kg.value.sellUnit === 'Kg'
+    && kg.value.units.map((u) => u.code + '/' + u.perBase + '/' + u.price).join() === 'Gm/1/0.05,Bag/50000/2400,Kg/1000/0', JSON.stringify(kg));
+  const emptied = { ...nf, units: nf.units.map((u) => ({ ...u, code: u.code === 'Bag' ? '' : u.code, price: '', perBase: u.code === 'Bag' ? '' : u.perBase })) };
+  const kept = C.checkItem(C.formToLaterInput(emptied, undefined, nuchhu));
+  check('later, a saved item: emptied boxes keep what was saved, no unit is lost', kept.ok
+    && kept.value.units.map((u) => u.code + '/' + u.perBase + '/' + u.price).join() === 'Gm/1/0.05,Bag/50000/2400'
+    && kept.value.units[1].cost === 2300 && kept.value.units[1].barcodes.join() === '8909081007804', JSON.stringify(kept));
+  const gone = C.checkItem(C.formToLaterInput({ ...nf, defaultUnit: '', units: [nf.units[0], { ...C.blankUnit(false), code: '' }, { ...C.blankUnit(false), code: '' }] }, undefined, nuchhu));
+  check('later, a saved item: a unit taken off does not come back', gone.ok && gone.value.units.map((u) => u.code).join() === 'Gm', JSON.stringify(gone));
+  const typed = C.checkItem(C.formToLaterInput({ ...nf, units: nf.units.map((u) => ({ ...u, price: u.code === 'Bag' ? '2500' : '0' })) }, undefined, nuchhu));
+  check('later, a saved item: a price typed counts, 0 too', typed.ok && typed.value.units.map((u) => u.price).join() === '0,2500', JSON.stringify(typed));
+  const itemPage = fs.readFileSync(require('node:path').join(__dirname, '..', 'web/src/pages/admin/InventoryItem.tsx'), 'utf8');
+  check('later: the button is on every item, and knows the saved one', !itemPage.includes('(!item || item.needsDetails) &&') && itemPage.includes('formToLaterInput(withPendingAlias(form, pendingAlias), active, item)'));
+
   check('groups: by the whole name', C.categoryMatches('Biscuits', 'biscuits'));
   check('groups: or three letters at its start', C.categoryMatches('Biscuits', 'Bis') && !C.categoryMatches('Biscuits', 'bi'));
   check('groups: not from the middle', !C.categoryMatches('Biscuits', 'cuit'));
