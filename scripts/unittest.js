@@ -1022,6 +1022,21 @@ async function ledger() {
   check('every unit hidden: the selling unit still goes', h3.units.map((u) => u.code).join() === 'Piece' && h3.sell.code === 'Piece', JSON.stringify(h3));
   const h4 = C.unitsForBilling({ ...hid, units: [{ ...unit('Piece', 1, 155), hideInBilling: true }, unit('Box', 10, 1510)] });
   check('a hidden selling unit gives way to the first unit shown', h4.units.map((u) => u.code).join() === 'Box' && h4.sell.code === 'Box', JSON.stringify(h4));
+  // Saved to fill in later with only some units priced (2026-12-24): the shop's Akki Nuchhu.
+  const say = (r) => r.units.map((u) => u.code).join() + ' / ' + r.sell.code;
+  const akki = { needsDetails: true, units: [unit('gm', 1, 0), unit('Kg', 1000, 45), unit('Bag', 50000, 0)] };
+  check('to fill in: only the priced unit goes to billing, and is the one picked', say(C.unitsForBilling(akki)) === 'Kg / Kg', say(C.unitsForBilling(akki)));
+  check('to fill in: even when an unpriced unit is the default, chosen or sold most', say(C.unitsForBilling({ ...akki, defaultUnit: 'Bag', sellUnit: 'gm' }, { gm: 9 })) === 'Kg / Kg');
+  check('to fill in: each further price brings its unit', say(C.unitsForBilling({ ...akki, defaultUnit: 'Bag', units: [akki.units[0], akki.units[1], unit('Bag', 50000, 2100)] })) === 'Bag,Kg / Bag');
+  const twoPriced = { ...akki, units: [akki.units[0], akki.units[1], unit('Bag', 50000, 2100)] };
+  check('to fill in: Kg and Bag priced, gm blank: a pick takes the Kg, not the Bag', say(C.unitsForBilling(twoPriced)) === 'Bag,Kg / Kg', say(C.unitsForBilling(twoPriced)));
+  check('to fill in: unless the Bag is what sells', say(C.unitsForBilling(twoPriced, { Bag: 3 })) === 'Bag,Kg / Bag');
+  check('to fill in: a blank Bag as the default gives the Kg, the biggest priced below it', say(C.unitsForBilling({ ...akki, defaultUnit: 'Bag', units: [unit('gm', 1, 0.05), akki.units[1], akki.units[2]] })).endsWith(' / Kg'));
+  check('to fill in: a price kept only as a quantity rate counts', say(C.unitsForBilling({ ...akki, units: [akki.units[0], { ...unit('Kg', 1000, 0), slabs: [{ minQty: 5, rate: 44 }] }] })) === 'Kg / Kg');
+  check('to fill in: a unit kept out of billing stays out', say(C.unitsForBilling({ ...akki, units: [akki.units[0], akki.units[1], { ...unit('Bag', 50000, 2100), hideInBilling: true }] })) === 'Kg / Kg');
+  check('to fill in: a scan of an unpriced unit still finds it, a pick stays on the priced one', say(C.unitsForBilling({ ...akki, defaultUnit: 'Bag' }, {}, 'bag')) === 'Bag,Kg / Kg', say(C.unitsForBilling({ ...akki, defaultUnit: 'Bag' }, {}, 'bag')));
+  check('to fill in: nothing priced yet, the units go as before', say(C.unitsForBilling({ ...akki, units: akki.units.map((u) => ({ ...u, price: 0 })) })) === 'gm,Bag,Kg / gm');
+  check('an item fully saved with a 0 price is left as it is', say(C.unitsForBilling({ ...akki, needsDetails: undefined })) === 'gm,Bag,Kg / gm');
   const item = { nameEn: 'Sugar', nameKn: 'ಸಕ್ಕರೆ', aliases: [{ text: 'sakkare' }] };
   check('match tiers: exact, start, word start, other', [C.matchTier(item, 'sugar'), C.matchTier(item, 'su'), C.matchTier({ nameEn: 'White sugar', nameKn: '' }, 'sug'), C.matchTier(item, 'ಸಕ್ಕ')].join() === '0,1,2,1');
   check('an other name counts as a name', C.matchTier(item, 'sakkare') === 0);

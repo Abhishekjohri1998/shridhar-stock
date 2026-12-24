@@ -131,9 +131,13 @@ export function unitsBySales(
  * the default. A unit kept for reference (`hideInBilling`) is left out, except the one a scan or a
  * unit's other name matched (`matched`). With every unit hidden the selling unit still goes, so the
  * item can always be billed; a hidden selling unit gives way to the first unit shown.
+ *
+ * Saved to fill in later with only some units priced (2026-12-24, the shop's asking): billing gets
+ * the priced ones, and a pick takes one of them. Akki Nuchhu, Kg 45 and gm still blank, went on the
+ * bill as gm at 0. With no price at all yet the units go as they are, for a price typed on the bill.
  */
 export function unitsForBilling(
-  item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string; unitOrder?: string[] },
+  item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string; unitOrder?: string[]; needsDetails?: boolean },
   sold: Record<string, number> = {},
   matched?: string,
 ): { units: ItemUnit[]; sell: ItemUnit } {
@@ -142,9 +146,19 @@ export function unitsForBilling(
   const first = all[0];
   const top = chosen ?? (first && (sold[first.code] ?? 0) > 0 ? first : sellUnitOf(item));
   const m = matched ? unitKey(matched) : '';
-  const shown = all.filter((u) => !u.hideInBilling || (m !== '' && unitKey(u.code) === m));
+  const isMatch = (u: ItemUnit) => m !== '' && unitKey(u.code) === m;
+  const open = all.filter((u) => !u.hideInBilling || isMatch(u));
+  const hasPrice = (u: ItemUnit) => u.price > 0 || (u.slabs ?? []).some((s) => s.rate > 0);
+  const ready = item.needsDetails ? open.filter(hasPrice) : [];
+  const shown = ready.length ? open.filter((u) => hasPrice(u) || isMatch(u)) : open;
   const units = shown.length ? shown : [top];
-  return { units, sell: units.includes(top) ? top : units[0]! };
+  if (units.includes(top) && (!ready.length || ready.includes(top))) return { units, sell: top };
+  if (!ready.length) return { units, sell: units[0]! };
+  // The usual unit has no price yet: the priced one sold most, else the next size up from it (Kg for a
+  // blank gm, not the Bag), else the biggest below it.
+  const bySize = [...ready].sort((a, b) => a.perBase - b.perBase);
+  const near = bySize.find((u) => u.perBase >= top.perBase) ?? bySize[bySize.length - 1]!;
+  return { units, sell: (sold[ready[0]!.code] ?? 0) > 0 ? ready[0]! : near };
 }
 
 /** The item's units with the selling one first and the rest in the order the shop set (orderedUnits). */

@@ -354,7 +354,7 @@ function ItemDetails({
       {saved && <div className="msg ok">{saved}</div>}
       {item?.needsDetails && (
         <div className="msg warn" data-testid="needs-details">
-          {bi('Details still to fill in: saved with only what was known. Fill in the units and prices, then Save.', 'ವಿವರಗಳು ಇನ್ನೂ ತುಂಬಬೇಕು: ಗೊತ್ತಿದ್ದಷ್ಟೇ ಉಳಿಸಲಾಗಿದೆ. ಘಟಕ ಮತ್ತು ಬೆಲೆ ತುಂಬಿ ಉಳಿಸಿ.')}
+          {bi('Details still to fill in: saved with only what was known. Units with a price already show in billing. Fill in the rest, then Save.', 'ವಿವರಗಳು ಇನ್ನೂ ತುಂಬಬೇಕು: ಗೊತ್ತಿದ್ದಷ್ಟೇ ಉಳಿಸಲಾಗಿದೆ. ಬೆಲೆ ಇರುವ ಘಟಕಗಳು ಈಗಲೇ ಬಿಲ್ಲಿಂಗ್‌ನಲ್ಲಿ ಕಾಣುತ್ತವೆ. ಉಳಿದದ್ದು ತುಂಬಿ ಉಳಿಸಿ.')}
         </div>
       )}
       <fieldset className="plain-fieldset" disabled={readOnly}>

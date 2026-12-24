@@ -120,6 +120,10 @@ waits for the client's explicit yes. That covers:
 - **2026-12-24, "Save, fill in the rest later" on every item,** one saved before too. `formToLaterInput`
   takes the item as it was (`before`): a name, pack size or price box left empty keeps the saved value,
   so a price is not lost and a unit with stock behind it is not dropped; a new unit with no price is 0.
+- **2026-12-24, "to fill in" items in billing:** `unitsForBilling` sends only the units that have a price
+  while `needsDetails` is on, and a pick takes the priced unit sold most, else the next size up from the
+  usual one (Kg for a blank gm, not the Bag). Nothing priced yet: every unit goes, as before. A scan of an
+  unpriced unit still finds it. A fully saved item with a 0 price is untouched.
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.
