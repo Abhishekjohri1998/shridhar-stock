@@ -484,7 +484,10 @@ ul.lines li { margin: 3px 0; }
 .live-dot.live { color: var(--ok-700); background: var(--ok-wash); }
 .live-dot.live .dot { animation: pulse 2s var(--ease) infinite; }
 .live-dot.connecting { color: var(--gold-600); background: var(--gold-wash); }
-.qty-input { display: inline-flex; gap: 4px; align-items: center; }
+.qty-input { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+/* An item's places: "running low", or "Bring from here" with its form in the row below (2026-12-24). */
+.bring { display: flex; flex-direction: column; gap: 10px; padding: 6px 0; text-align: left; }
+.bring-after b { color: var(--ink-900); }
 .qty-input select, .qty-input input { min-height: 40px; padding: 4px 8px; }
 
 /* ---- nothing may push the page sideways ------------------------------- */
@@ -592,6 +595,8 @@ img, svg.ink { max-width: 100%; }
   .list td[data-label] { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .list td[data-label]::before { content: attr(data-label); flex: none; max-width: 45%; color: var(--ink-500); font-size: 0.8rem; font-weight: 600; text-align: left; }
   .list td[data-label] > * { min-width: 0; }
+  .list .bring-row td[data-label] { display: block; }
+  .list .bring-row td[data-label]::before { content: none; }
   .list td:empty { display: none; }
   .list .col-tick, .list .col-mid { width: auto; }
   .list.plain tr { background: var(--paper-0); box-shadow: none; }

@@ -199,22 +199,74 @@ actionRoutes.post(
 
 const transferLines = z.array(z.object({ itemId: z.string(), qty: z.number().positive().max(1e6) })).min(1).max(100);
 
+/** Both halves of a transfer carried in one go, in one posting, so no count is ever short in between. */
+async function postDirect(req: import('express').Request, t: Transfer): Promise<void> {
+  const at = t.times.received ?? now();
+  const move = (half: 'out' | 'in', l: Transfer['lines'][number]): StockMove => ({
+    id: newId('mv'),
+    key: 'xfer:' + t.no + ':' + half + ':' + l.itemId,
+    at,
+    kind: half === 'out' ? 'transfer_out' : 'transfer_in',
+    itemId: l.itemId,
+    ...(half === 'out' ? { from: t.from } : { to: t.to }),
+    qty: l.received ?? 0,
+    ref: 'transfer ' + t.no,
+    ...audit(req),
+  });
+  await post(getRepo(), t.lines.flatMap((l) => [move('out', l), move('in', l)]));
+}
+
+/** Transfers being written this moment, by the form that sent them: a double tap waits its turn. */
+const beingMade = new Set<string>();
+
 actionRoutes.post(
   '/admin/transfers',
   admin,
   handler(async (req, res) => {
-    const body = z.object({ from: z.string(), to: z.string(), lines: transferLines, note: z.string().max(200).optional() }).parse(req.body);
+    const body = z
+      .object({ from: z.string(), to: z.string(), lines: transferLines, note: z.string().max(200).optional(), moved: z.boolean().optional(), requestId: z.string().min(1).max(60).optional() })
+      .parse(req.body);
     const repo = getRepo();
     const locs = await repo.listLocations();
     if (!locs.some((l) => l.id === body.from && l.active) || !locs.some((l) => l.id === body.to && l.active) || body.from === body.to) throw new HttpError(400, 'Choose two different places');
     const known = new Set((await repo.listItems()).map((i) => i.id));
     if (body.lines.some((l) => !known.has(l.itemId))) throw new HttpError(400, 'An item on this transfer does not exist');
     if (new Set(body.lines.map((l) => l.itemId)).size !== body.lines.length) throw new HttpError(400, 'An item is on this transfer twice');
-    const no = await repo.nextNo('transfer');
-    const t: Transfer = { id: 'tr_' + no, no, from: body.from, to: body.to, lines: body.lines, status: 'requested', at: now(), times: { requested: now() }, ...(body.note ? { note: body.note } : {}) };
-    await repo.putDoc('transfers', t);
-    emit('transfers', { locationIds: [t.from, t.to] }, t.id);
-    res.status(201).json(t);
+    const form = body.requestId;
+    if (form) {
+      if (beingMade.has(form)) throw new HttpError(409, 'This is being saved already');
+      const was = (await repo.listDocs<Transfer>('transfers', { filter: { requestId: form } }))[0];
+      if (was) {
+        // Pressed again after the answer was lost. Stock already moved is not moved again (the keys).
+        if (was.direct) await postDirect(req, was);
+        res.json(was);
+        return;
+      }
+      beingMade.add(form);
+    }
+    try {
+      const no = await repo.nextNo('transfer');
+      const at = now();
+      const t: Transfer = {
+        id: 'tr_' + no,
+        no,
+        from: body.from,
+        to: body.to,
+        lines: body.moved ? body.lines.map((l) => ({ ...l, sent: l.qty, received: l.qty })) : body.lines,
+        status: body.moved ? 'received' : 'requested',
+        at,
+        times: body.moved ? { requested: at, sent: at, received: at } : { requested: at },
+        ...(body.moved ? { direct: true } : {}),
+        ...(body.note ? { note: body.note } : {}),
+        ...(form ? { requestId: form } : {}),
+      };
+      await repo.putDoc('transfers', t);
+      if (body.moved) await postDirect(req, t);
+      emit('transfers', { locationIds: [t.from, t.to] }, t.id);
+      res.status(201).json(t);
+    } finally {
+      if (form) beingMade.delete(form);
+    }
   }),
 );
 
@@ -279,9 +331,25 @@ actionRoutes.post(
   '/transfers/:id/receive',
   requireRole('admin', 'worker', 'godown'),
   handler(async (req, res) => {
-    const body = z.object({ received: z.record(z.string(), z.number().min(0).max(1e6)).optional(), note: z.string().max(200).optional() }).parse(req.body);
+    const body = z.object({ received: z.record(z.string(), z.number().min(0).max(1e6)).optional(), note: z.string().max(200).optional(), direct: z.boolean().optional() }).parse(req.body);
     const t = await loadTransfer(String(req.params.id));
     mayAct(req, t.to);
+    // Asked for, and now carried there by hand: sent and received in one go.
+    if (body.direct && t.status === 'requested') {
+      if (t.lines.some((l) => (body.received?.[l.itemId] ?? l.qty) > l.qty)) throw new HttpError(400, 'More than was asked for. Cancel this request and make a new transfer.');
+      if (t.lines.every((l) => (body.received?.[l.itemId] ?? l.qty) === 0)) throw new HttpError(400, 'Nothing is being moved. Cancel the request instead.');
+      const at = now();
+      t.lines = t.lines.map((l) => ({ ...l, sent: body.received?.[l.itemId] ?? l.qty, received: body.received?.[l.itemId] ?? l.qty }));
+      t.status = 'received';
+      t.times = { ...t.times, sent: at, received: at };
+      t.direct = true;
+      if (body.note) t.note = body.note;
+      await getRepo().putDoc('transfers', t);
+      await postDirect(req, t);
+      emit('transfers', { locationIds: [t.from, t.to] }, t.id);
+      res.json(t);
+      return;
+    }
     if (t.status !== 'sent') throw new HttpError(409, t.status === 'requested' ? 'Not sent yet' : 'Already ' + t.status);
     for (const l of t.lines) {
       const v = body.received?.[l.itemId];

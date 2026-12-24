@@ -151,6 +151,13 @@ export const godownTour = tour('godown', ['Godown', 'ಗೋದಾಮು'], [
     ['The keyboard opens. Nothing is sent yet.', 'ಕೀಬೋರ್ಡ್ ತೆರೆಯುತ್ತದೆ. ಇನ್ನೂ ಕಳುಹಿಸಿಲ್ಲ.'],
   ),
   step(
+    'godown-there',
+    ['Carried there: done', 'ಅಲ್ಲಿಗೆ ತಂದಿದ್ದೇನೆ: ಮುಗಿಯಿತು'],
+    ['When you carried it there yourself.', 'ನೀವೇ ಅಲ್ಲಿಗೆ ತಂದಿದ್ದರೆ.'],
+    ['Nobody has to mark it received.', 'ಬೇರೆ ಯಾರೂ “ಬಂದಿದೆ” ಎಂದು ಗುರುತಿಸಬೇಕಿಲ್ಲ.'],
+    ['Both counts change at once and the request is finished.', 'ಎರಡೂ ಎಣಿಕೆ ಒಟ್ಟಿಗೆ ಬದಲಾಗಿ ಬೇಡಿಕೆ ಮುಗಿಯುತ್ತದೆ.'],
+  ),
+  step(
     'godown-vehicle',
     ['Vehicle and driver', 'ವಾಹನ ಮತ್ತು ಚಾಲಕ'],
     ['Which vehicle takes it, and who drives.', 'ಯಾವ ವಾಹನ, ಯಾರು ಓಡಿಸುತ್ತಾರೆ.'],
@@ -159,10 +166,10 @@ export const godownTour = tour('godown', ['Godown', 'ಗೋದಾಮು'], [
   ),
   step(
     'godown-send',
-    ['Send to shop', 'ಅಂಗಡಿಗೆ ಕಳುಹಿಸಿ'],
+    ['Sent, on the way', 'ಕಳುಹಿಸಿದೆ, ದಾರಿಯಲ್ಲಿ'],
     ['Press it when the vehicle leaves.', 'ವಾಹನ ಹೊರಟಾಗ ಒತ್ತಿ.'],
     ['The godown’s stock goes down by what you sent.', 'ನೀವು ಕಳುಹಿಸಿದಷ್ಟು ಗೋದಾಮಿನ ಸ್ಟಾಕ್ ಕಡಿಮೆಯಾಗುತ್ತದೆ.'],
-    ['One line says what left; the shop sees it on the way.', 'ಏನು ಹೊರಟಿತು ಎಂದು ಒಂದು ಸಾಲು; ಅಂಗಡಿಗೆ ದಾರಿಯಲ್ಲಿದೆ ಎಂದು ಕಾಣುತ್ತದೆ.'],
+    ['It waits under “On the way” until somebody marks it received.', 'ಯಾರಾದರೂ “ಬಂದಿದೆ” ಎಂದು ಗುರುತಿಸುವವರೆಗೆ “ದಾರಿಯಲ್ಲಿ” ಕೆಳಗೆ ಇರುತ್ತದೆ.'],
   ),
   step(
     'godown-receive',

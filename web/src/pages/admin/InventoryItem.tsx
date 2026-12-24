@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MoreRows, usePages } from '../../components/More';
 import {
   ADJUST_REASONS,
@@ -37,7 +37,9 @@ import {
   moveUnitOrder,
   orderedUnits,
   isLow,
-  isLowAt,
+  bringNeed,
+  shelfLevel,
+  type Transfer,
   itemToForm,
   pickName,
   toBase,
@@ -64,7 +66,9 @@ import { SalesChart } from '../../components/SalesChart';
 import { api, http } from '../../lib/api';
 import { useLive } from '../../lib/live';
 import { useLoad, useSession } from '../../lib/session';
+import { statusWord } from '../../lib/words';
 import { Loading, Select, SuggestInput, Table, Tabs, useBi, when } from '../../components/ui';
+import { BringForm } from '../../components/BringForm';
 import { ItemLots } from '../../components/ItemLots';
 import { lowWords } from './Inventory';
 import { BarcodeLabelDialog, type LabelInfo } from '../../components/BarcodeLabel';
@@ -662,8 +666,8 @@ function ItemDetails({
           })}
           <p className="muted">
             {bi(
-              'Running low is the shop and every godown added up: it puts the item on the buy list. The level for one place marks that shelf and decides what the refill brings to the shop. Leave any of them empty when not needed.',
-              'ಅಂಗಡಿ ಮತ್ತು ಎಲ್ಲಾ ಗೋದಾಮು ಸೇರಿಸಿ ನೋಡಲಾಗುತ್ತದೆ: ಇದು ಖರೀದಿ ಪಟ್ಟಿಗೆ ಸೇರಿಸುತ್ತದೆ. ಒಂದು ಜಾಗದ ಮಟ್ಟ ಆ ಶೆಲ್ಫ್ ಅನ್ನು ಗುರುತಿಸುತ್ತದೆ ಮತ್ತು ಅಂಗಡಿಗೆ ಏನು ತರಬೇಕು ಎಂದು ಹೇಳುತ್ತದೆ. ಬೇಡವಾದರೆ ಖಾಲಿ ಬಿಡಿ.',
+              'Running low is the shop and every godown added up: it puts the item on the buy list. The level for one place marks it as running low there, and offers to bring some from a place that has it. Leave any of them empty when not needed.',
+              'ಅಂಗಡಿ ಮತ್ತು ಎಲ್ಲಾ ಗೋದಾಮು ಸೇರಿಸಿ ನೋಡಲಾಗುತ್ತದೆ: ಇದು ಖರೀದಿ ಪಟ್ಟಿಗೆ ಸೇರಿಸುತ್ತದೆ. ಒಂದು ಜಾಗದ ಮಟ್ಟ ಅಲ್ಲಿ ಮುಗಿಯುತ್ತಿದೆ ಎಂದು ಗುರುತಿಸುತ್ತದೆ, ಮತ್ತು ಇರುವ ಜಾಗದಿಂದ ತರಲು ಸೂಚಿಸುತ್ತದೆ. ಬೇಡವಾದರೆ ಖಾಲಿ ಬಿಡಿ.',
             )}
           </p>
           <div className="grid2">
@@ -787,6 +791,23 @@ function ItemStock({ item, locs, stock, readOnly, onChanged }: { item: Item; loc
   };
   const qtyAt = (id: string) => stock.find((s) => s.locationId === id)?.qty ?? 0;
 
+  /*
+   * A place that is short says so, and every other place that has some offers to bring it from there
+   * (2026-12-24: the shop had 2 Jar below its 4, the 1st Floor had 6, and nothing here said either).
+   */
+  const [bringFrom, setBringFrom] = useState('');
+  const [brought, setBrought] = useState('');
+  const liveMoves = useLive('transfers');
+  const asked = useLoad(() => (readOnly ? Promise.resolve([] as Transfer[]) : http.get<Transfer[]>('/admin/transfers?open=1')), [item.id, liveMoves, readOnly]);
+  const coming = (asked.value ?? []).flatMap((t) => t.lines.filter((l) => l.itemId === item.id).map((l) => ({ t, qty: l.sent ?? l.qty })));
+  const isShort = (l: Location) => bringNeed(item, l, qtyAt(l.id)) > 0;
+  const shortFirst = [...locs].sort((a, b) => Number(b.kind === 'shop') - Number(a.kind === 'shop')).find(isShort);
+  const target = shortFirst ?? locs.find((l) => l.kind === 'shop');
+  useEffect(() => {
+    setBringFrom('');
+    setBrought('');
+  }, [item.id]);
+
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError('');
@@ -823,19 +844,78 @@ function ItemStock({ item, locs, stock, readOnly, onChanged }: { item: Item; loc
               <th>{t('places.title')}</th>
               <th className="num">{t('stock.title')}</th>
               <th>{bi('Rack', 'ರ‍್ಯಾಕ್')}</th>
+              <th />
             </tr>
           </thead>
           <tbody>
-            {locs.map((l) => (
-              <tr key={l.id}>
-                <td className="name">{pickName(l.name, l.nameKn, lang)}</td>
-                <td className={'num ' + (qtyAt(l.id) < 0 ? 'qty-neg' : isLowAt(item, l.id, qtyAt(l.id)) ? 'qty-low' : '')}>{describeQty(item, qtyAt(l.id), lang)}</td>
-                <td className="muted">{item.racks[l.id] ?? ''}</td>
-              </tr>
-            ))}
+            {locs.map((l) => {
+              const here = qtyAt(l.id);
+              const short = isShort(l);
+              const level = shelfLevel(item, l);
+              return (
+                <Fragment key={l.id}>
+                  <tr>
+                    <td className="name">{pickName(l.name, l.nameKn, lang)}</td>
+                    <td className={'num ' + (here < 0 ? 'qty-neg' : short ? 'qty-low' : '')}>{describeQty(item, here, lang)}</td>
+                    <td className="muted">{item.racks[l.id] ?? ''}</td>
+                    <td>
+                      {short ? (
+                        <span className={'pill ' + (here < 0 ? 'bad' : 'warn')} data-tour="item-low-here">
+                          {here < 0 ? bi('below zero', 'ಸೊನ್ನೆಗಿಂತ ಕಡಿಮೆ') : t('stock.low')}
+                          {level ? ' · ' + bi('below', 'ಮಿತಿ') + ' ' + describeQty(item, level, lang) : ''}
+                        </span>
+                      ) : (
+                        !readOnly &&
+                        here > 0 &&
+                        target &&
+                        target.id !== l.id && (
+                          <button
+                            type="button"
+                            className={'btn small' + (shortFirst && !coming.some((c) => c.t.to === shortFirst.id) ? ' primary' : '')}
+                            data-tour="item-bring"
+                            onClick={() => {
+                              setBrought('');
+                              setBringFrom(bringFrom === l.id ? '' : l.id);
+                            }}
+                          >
+                            {bi('Bring from here', 'ಇಲ್ಲಿಂದ ತನ್ನಿ')}
+                          </button>
+                        )
+                      )}
+                    </td>
+                  </tr>
+                  {bringFrom === l.id && target && target.id !== l.id && (
+                    <tr className="bring-row">
+                      <td colSpan={4}>
+                        <BringForm
+                          item={item}
+                          locs={locs}
+                          from={l}
+                          toFirst={target.id}
+                          qtyAt={qtyAt}
+                          onClose={() => setBringFrom('')}
+                          onDone={(said) => {
+                            setBrought(said);
+                            setBringFrom('');
+                            onChanged();
+                            asked.reload();
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </Table>
       </div>
+      {brought && <div className="msg ok mt-10">{brought}</div>}
+      {coming.map(({ t: tr, qty }) => (
+        <p className="muted mt-6" key={tr.id}>
+          🚚 {describeQty(item, qty, lang)} · {placeName(tr.from)} → {placeName(tr.to)} · {statusWord(tr.status, lang)} · <Link to="/admin/transfers">{bi('transfer', 'ಸಾಗಣೆ')} #{tr.no}</Link>
+        </p>
+      ))}
 
       {!readOnly && (
         <div className="card mt-14" data-tour="item-count">

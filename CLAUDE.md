@@ -124,6 +124,18 @@ waits for the client's explicit yes. That covers:
   while `needsDetails` is on, and a pick takes the priced unit sold most, else the next size up from the
   usual one (Kg for a blank gm, not the Bag). Nothing priced yet: every unit goes, as before. A scan of an
   unpriced unit still finds it. A fully saved item with a 0 price is untouched.
+- **2026-12-24, moving goods between places:** the shop had 2 Jar below its 4 and the 1st Floor 6, and
+  neither the item's page nor Transfers said so; a request then waited for a worker's sign-in to send it.
+  - **"Move now"** (`moved: true` on `POST /admin/transfers`, `direct: true` on `/transfers/:id/receive`)
+    does both halves in one posting (`postDirect`), so no running-low alarm in between. `requestId`: one
+    form, one transfer, however often it is pressed. "Send request" is the old asked, sent, received.
+  - **Short** is `bringNeed` (`core/src/refill.ts`): below the place's level, or the shop below zero even
+    with no level (238 live items are below zero). `proposeRefill` trips have a `to`: the shop first, then
+    godowns with a level of their own. `withoutAsked` drops what is already coming.
+  - **Where it shows:** the item's Places table ("Running low", "Bring from here", `BringForm.tsx`),
+    Transfers (`LowTrips`, shared with Bring from godown), Home (`bring`).
+  - Transfers sends and receives for any place, not only the shop; the worker's Godown tab has "Carried
+    there: done" and lists what is on the way. Amounts are typed in the item's units (`QtyInput.tsx`).
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.

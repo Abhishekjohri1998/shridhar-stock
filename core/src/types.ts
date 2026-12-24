@@ -342,6 +342,10 @@ export interface Transfer {
   noteInk?: Ink;
   at: string;
   times: Partial<Record<TransferStatus, string>>;
+  /** Carried and put down in one go ("Move now"): never on the way, both counts changed together. */
+  direct?: boolean;
+  /** The form that made it, so a second press after a lost answer finds this one instead of moving twice. */
+  requestId?: string;
 }
 
 // ------------------------------------------------------------------ buying

@@ -208,6 +208,52 @@ async function main() {
     const t3 = (await call('/admin/transfers', T.admin)).body.find((t) => t.id === 'tr_3');
     check('the transfer records asked, sent and received', t3.lines.find((l) => l.itemId === 'it_clinic').qty === 128 && t3.lines.find((l) => l.itemId === 'it_clinic').sent === 120);
 
+    // ---- moved in one go (2026-12-24), from the item's page or Transfers
+    {
+    const at = async (itemId, loc) => ((await call('/stock', T.admin)).body.find((x) => x.itemId === itemId && x.locationId === loc) ?? { qty: 0 }).qty;
+    const was = [await at('it_rice', 'loc_g1'), await at('it_rice', 'loc_shop')];
+    const lowBefore = (await call('/admin/home', T.admin)).body;
+    const form = { from: 'loc_g1', to: 'loc_shop', lines: [{ itemId: 'it_rice', qty: 25 }], moved: true, requestId: 'form-1' };
+    const now1 = await call('/admin/transfers', T.admin, form);
+    eq('Move now is saved as finished', now1.status + ' ' + now1.body.status + ' ' + now1.body.direct, '201 received true');
+    eq('both counts change together', [await at('it_rice', 'loc_g1'), await at('it_rice', 'loc_shop')].join(), [was[0] - 25, was[1] + 25].join());
+    const again = await call('/admin/transfers', T.admin, form);
+    eq('pressed again after a lost answer, it is the same transfer', again.body.no, now1.body.no);
+    eq('and nothing moves twice', [await at('it_rice', 'loc_g1'), await at('it_rice', 'loc_shop')].join(), [was[0] - 25, was[1] + 25].join());
+    const twin = await Promise.all([1, 2].map(() => call('/admin/transfers', T.admin, { ...form, requestId: 'form-2', lines: [{ itemId: 'it_rice', qty: 1 }] })));
+    check('a double tap moves once', (await at('it_rice', 'loc_g1')) === was[0] - 26 && twin.some((r) => r.status === 201), JSON.stringify(twin.map((r) => r.status)));
+    const ledger = (await call('/items/it_rice/moves', T.admin)).body.filter((m) => m.ref === 'transfer ' + now1.body.no);
+    check('the item says it was sent out and came in', ledger.length === 2 && ledger.some((m) => m.kind === 'transfer_out' && m.from === 'loc_g1') && ledger.some((m) => m.kind === 'transfer_in' && m.to === 'loc_shop'), JSON.stringify(ledger));
+    eq('it is not left open', (await call('/admin/transfers?open=1', T.admin)).body.some((t) => t.no === now1.body.no), false);
+    eq('no running-low alarm from goods that only changed place', (await call('/admin/home', T.admin)).body.justLow.some((a) => a.itemId === 'it_rice'), lowBefore.justLow.some((a) => a.itemId === 'it_rice'));
+    eq('a worker cannot move stock of their own accord', (await call('/admin/transfers', T.worker, { ...form, requestId: 'form-3' })).status, 403);
+    // Asked for, then carried by whoever did it: one press, by the worker or the admin.
+    const ask1 = (await call('/admin/transfers', T.admin, { from: 'loc_g1', to: 'loc_shop', lines: [{ itemId: 'it_rice', qty: 10 }] })).body;
+    eq('the worker sees which godown has something to send', (await call('/godown/places', T.worker)).body.find((g) => g.id === 'loc_g1').waiting >= 1, true);
+    eq('a plain request moves nothing', ask1.status + ' ' + (await at('it_rice', 'loc_g1')), 'requested ' + (was[0] - 26));
+    eq('it cannot be received before it is sent, as before', (await call('/transfers/' + ask1.id + '/receive', T.admin, {})).status, 409);
+    eq('carrying more than was asked for is refused', (await call('/transfers/' + ask1.id + '/receive', T.worker, { direct: true, received: { it_rice: 11 } })).status, 400);
+    eq('carrying nothing is refused', (await call('/transfers/' + ask1.id + '/receive', T.worker, { direct: true, received: { it_rice: 0 } })).status, 400);
+    const carried = await call('/transfers/' + ask1.id + '/receive', T.worker, { direct: true, received: { it_rice: 8 } });
+    eq('the worker carried 8 of the 10: finished', carried.body.status + ' ' + carried.body.lines[0].sent + ' ' + carried.body.lines[0].received, 'received 8 8');
+    eq('8 left the godown and 8 reached the shop', [await at('it_rice', 'loc_g1'), await at('it_rice', 'loc_shop')].join(), [was[0] - 34, was[1] + 34].join());
+    eq('a second press is refused', (await call('/transfers/' + ask1.id + '/receive', T.worker, { direct: true })).status, 409);
+    // Home counts what is short in one place and held in another, until somebody is bringing it.
+    const plan = (await call('/admin/refill', T.admin)).body.trips;
+    const openNow = (await call('/admin/transfers?open=1', T.admin)).body;
+    const waitingFor = (trip, l) => openNow.some((t) => t.to === trip.to && t.lines.some((x) => x.itemId === l.itemId));
+    const count = plan.flatMap((t) => t.lines.filter((l) => !waitingFor(t, l))).length;
+    eq('Home counts what can be brought', (await call('/admin/home', T.admin)).body.bring, count);
+    const trip = plan.find((t) => t.lines.some((l) => !waitingFor(t, l)));
+    if (trip) {
+      const l = trip.lines.find((x) => !waitingFor(trip, x));
+      await call('/admin/transfers', T.admin, { from: trip.from, to: trip.to, lines: [{ itemId: l.itemId, qty: l.qty }], moved: true });
+      check('moving what a trip proposes takes it off the list', !(await call('/admin/refill', T.admin)).body.trips.some((t) => t.to === trip.to && t.from === trip.from && t.lines.some((x) => x.itemId === l.itemId)) || l.qty === l.godownQty, JSON.stringify(l));
+      eq('and off Home', (await call('/admin/home', T.admin)).body.bring <= count, true);
+    }
+    check('there was a trip to try', !!trip);
+    }
+
     // ---- transfer rules
     const gq = async (itemId, loc) => ((await call('/stock', T.admin)).body.find((x) => x.itemId === itemId && x.locationId === loc) ?? { qty: 0 }).qty;
     const g2g = await call('/admin/transfers', T.admin, { from: 'loc_g1', to: 'loc_g2', lines: [{ itemId: 'it_rice', qty: 25 }] });

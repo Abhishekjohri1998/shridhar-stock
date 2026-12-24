@@ -450,6 +450,32 @@ check('every role has a home screen', C.ROLES.every((r) => typeof C.ROLE_HOME[r]
   check('no shop, no trips', C.proposeRefill(items, stock, [L('g1', 'godown')]).trips.length === 0);
   check('a short shelf with plenty in the godowns is not to buy', !r.buy.some((b) => b.itemId === 'a' || b.itemId === 'e'));
   const full = C.proposeRefill([it('f', 10)], [st('f', 'shop', 20), st('f', 'g1', -15)], locs);
+  // 2026-12-24: the shop's own case, and the ones its counts showed.
+  const jar = { units: [{ code: 'Jar', label: 'Jar', labelKn: '', perBase: 1, price: 170 }], defaultUnit: 'Jar' };
+  const box = { units: [{ code: 'pc', label: 'pc', labelKn: '', perBase: 1, price: 10 }, { code: 'Box', label: 'Box', labelKn: '', perBase: 84, price: 800 }], defaultUnit: 'Box' };
+  const mk = (id, extra) => ({ id, nameEn: id, nameKn: '', aliases: [], racks: {}, active: true, updatedAt: '', ...extra });
+  const shop = locs[0], g1 = locs[1], g2 = locs[2];
+  const chikki = mk('chikki', { ...jar, lowAt: { qty: 4, unit: 'Jar' }, lowAtPlace: { shop: { qty: 4, unit: 'Jar' } } });
+  const one = C.proposeRefill([chikki], [st('chikki', 'shop', 2), st('chikki', 'g1', 6)], locs).trips;
+  check('Chikki 2rs: 2 Jar in the shop below 4, 6 upstairs: bring the 6', one.length === 1 && one[0].from === 'g1' && one[0].to === 'shop' && one[0].lines[0].qty === 6, JSON.stringify(one));
+  check('exactly at the level is not short', C.bringNeed(chikki, shop, 4) === 0 && C.bringNeed(chikki, shop, 3) === 5);
+  const rin = mk('rin', box);
+  check('the shop below zero is short with no level at all, in whole default units', C.bringNeed(rin, shop, -361) === 420, String(C.bringNeed(rin, shop, -361)));
+  check('at zero or above, an item with no level is not', C.bringNeed(rin, shop, 0) === 0 && C.bringNeed(rin, shop, 5) === 0);
+  check('nor is a godown below zero with no level', C.bringNeed(rin, g1, -5) === 0);
+  const capped = C.proposeRefill([rin], [st('rin', 'shop', -361), st('rin', 'g2', 400)], locs).trips;
+  check('never more than the godown has, whole units or not', capped[0].lines[0].qty === 400 && capped[0].lines[0].shopQty === -361);
+  // A godown with a level of its own is filled from another godown's spare, after the shop.
+  const both = mk('both', { ...jar, lowAtPlace: { shop: { qty: 4, unit: 'Jar' }, g2: { qty: 3, unit: 'Jar' }, g1: { qty: 2, unit: 'Jar' } } });
+  const t2 = C.proposeRefill([both], [st('both', 'shop', 1), st('both', 'g1', 12), st('both', 'g2', 0)], locs).trips;
+  check('the shop is filled first, then the other godown, from what is left above its level', t2.length === 2 && t2[0].to === 'shop' && t2[0].lines[0].qty === 7 && t2[1].from === 'g1' && t2[1].to === 'g2' && t2[1].lines[0].qty === 3, JSON.stringify(t2));
+  const fromShop = C.proposeRefill([both], [st('both', 'shop', 50), st('both', 'g1', 5), st('both', 'g2', 5)].slice(0, 1), locs).trips;
+  check('goods are never proposed out of the shop', fromShop.length === 0, JSON.stringify(fromShop));
+  const askedT = (status, to) => ({ to, status, lines: [{ itemId: 'both', qty: 1 }] });
+  check('what is asked for or on the way to a place is not proposed again', C.withoutAsked(t2, [askedT('requested', 'shop')]).map((t) => t.to).join() === 'g2' && C.withoutAsked(t2, [askedT('sent', 'shop'), askedT('sent', 'g2')]).length === 0);
+  check('a finished or cancelled transfer hides nothing', C.withoutAsked(t2, [askedT('received', 'shop'), askedT('cancelled', 'g2')]).length === 2);
+  check('the level for all places stands in for the shop only', C.shelfLevel(mk('x', { ...jar, lowAt: { qty: 4, unit: 'Jar' } }), shop) === 4 && C.shelfLevel(mk('x', { ...jar, lowAt: { qty: 4, unit: 'Jar' } }), g1) === undefined);
+  void g2;
   check('a full shelf whose total is low is still to buy', full.trips.length === 0 && full.buy[0] && full.buy[0].itemId === 'f' && full.buy[0].qty === 15, JSON.stringify(full));
 }
 

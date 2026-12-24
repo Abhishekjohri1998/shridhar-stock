@@ -4,12 +4,15 @@ import {
   isLow,
   OPEN_PO,
   proposeRefill,
+  withoutAsked,
   totalsByItem,
   roundOff,
   type BillMirror,
   type CustomerProfile,
   type Item,
+  type Location,
   type PurchaseOrder,
+  type StockLevel,
   type Transfer,
   type Vehicle,
 } from '@stock/core';
@@ -90,13 +93,17 @@ const NO_INK = ['lines.ink', 'lines.moreInk'];
 /** To digitise also leaves out any extra writing billing may send with a line. */
 const CONFIRM_OMIT = ['lines.ink', 'lines.moreInk'];
 
+/** Items short in one place that another place has, and nobody is bringing yet. */
+const bringCount = (items: Item[], stock: StockLevel[], places: Location[], transfers: Pick<Transfer, 'to' | 'status' | 'lines'>[]) =>
+  withoutAsked(proposeRefill(items, stock, places).trips, transfers).reduce((n, t) => n + t.lines.length, 0);
+
 export async function buildHome() {
   const repo = getRepo();
   const today = istToday();
   // Seven shop days, today last.
   const weekStart = istToday(Date.now() - 6 * 86_400_000);
   const live = { cancelled: { ne: true }, dismissed: { ne: true } };
-  const [items, stock, week, waiting, owing, handwritten, transfers, pos, meta, alerts] = await Promise.all([
+  const [items, stock, week, waiting, owing, handwritten, transfers, pos, meta, alerts, places] = await Promise.all([
     repo.listItems(),
     repo.listStock(),
     repo.listDocs<Pick<BillMirror, 'id' | 'at' | 'total' | 'cancelled'>>('bills', { filter: { at: { gte: weekStart } }, fields: ['at', 'total', 'cancelled'] }),
@@ -105,10 +112,11 @@ export async function buildHome() {
     repo.listDocs<Pick<BillMirror, 'id' | 'lines'>>('bills', { filter: { ...live, 'lines.state': 'to-confirm' }, fields: ['lines.state'] }),
     repo.listDocs<Pick<BillMirror, 'id' | 'balance'>>('bills', { filter: { ...live, balance: { gt: 0 } }, fields: ['balance'] }),
     repo.listDocs<Pick<BillMirror, 'id' | 'inkLines'>>('bills', { filter: { ...live, hasInk: true }, fields: ['inkLines'] }),
-    repo.listDocs<Pick<Transfer, 'id' | 'status'>>('transfers', { filter: { status: ['sent', 'requested'] }, fields: ['status'] }),
+    repo.listDocs<Pick<Transfer, 'id' | 'status' | 'to' | 'lines'>>('transfers', { filter: { status: ['sent', 'requested'] }, fields: ['status', 'to', 'lines'] }),
     repo.listDocs<Pick<PurchaseOrder, 'id'>>('pos', { filter: { status: [...OPEN_PO] }, fields: ['status'] }),
     repo.getDoc<{ id: string; link?: unknown }>('meta', 'status'),
     repo.getDoc<{ id: string; list: LowAlert[] }>('meta', 'lowAlerts'),
+    repo.listLocations(),
   ]);
   const totals = totalsByItem(stock);
   const lowItems = items.filter((i) => i.active && isLow(i, totals.get(i.id) ?? 0));
@@ -136,6 +144,7 @@ export async function buildHome() {
     low: lowItems.length,
     justLow,
     negative: new Set(stock.filter((s) => s.qty < 0).map((s) => s.itemId)).size,
+    bring: bringCount(items, stock, places, transfers),
     inTransit: transfers.filter((t) => t.status === 'sent').length,
     requested: transfers.filter((t) => t.status === 'requested').length,
     openPos: pos.length,
@@ -172,7 +181,7 @@ roleRoutes.get(
   admin,
   handler(async (_req, res) => {
     const repo = getRepo();
-    const [items, stock, bills, transfers, pos, meta, alerts] = await Promise.all([
+    const [items, stock, bills, transfers, pos, meta, alerts, places] = await Promise.all([
       repo.listItems(),
       repo.listStock(),
       repo.listDocs<BillMirror>('bills', { omit: NO_INK }),
@@ -180,6 +189,7 @@ roleRoutes.get(
       repo.listDocs<PurchaseOrder>('pos', { status: [...OPEN_PO] }),
       repo.getDoc<{ id: string; link?: unknown }>('meta', 'status'),
       repo.getDoc<{ id: string; list: LowAlert[] }>('meta', 'lowAlerts'),
+      repo.listLocations(),
     ]);
     // Running low is all places together, the same rule as Inventory and the buy list.
     const totals = totalsByItem(stock);
@@ -202,6 +212,7 @@ roleRoutes.get(
       low,
       justLow,
       negative: new Set(stock.filter((s) => s.qty < 0).map((s) => s.itemId)).size,
+      bring: bringCount(items, stock, places, transfers),
       inTransit: transfers.filter((t) => t.status === 'sent').length,
       requested: transfers.filter((t) => t.status === 'requested').length,
       openPos: pos.length,
@@ -543,13 +554,15 @@ async function myGodown(req: import('express').Request): Promise<string> {
   return (godowns.find((l) => l.id === want) ?? godowns[0]!).id;
 }
 
-/** The godowns, for the picker on the Godown tab. */
+/** The godowns, for the picker on the Godown tab, each with how many requests wait to be sent from it. */
 roleRoutes.get(
   '/godown/places',
   requireRole('worker', 'godown', 'admin'),
   handler(async (req, res) => {
-    const godowns = placeOrder((await getRepo().listLocations()).filter((l) => l.active && l.kind === 'godown'));
-    res.json(godowns.map((l) => ({ id: l.id, name: l.name, nameKn: l.nameKn })));
+    const repo = getRepo();
+    const [locs, asked] = await Promise.all([repo.listLocations(), repo.listDocs<Pick<Transfer, 'id' | 'from'>>('transfers', { filter: { status: 'requested' }, fields: ['from'] })]);
+    const godowns = placeOrder(locs.filter((l) => l.active && l.kind === 'godown'));
+    res.json(godowns.map((l) => ({ id: l.id, name: l.name, nameKn: l.nameKn, waiting: asked.filter((t) => t.from === l.id).length })));
   }),
 );
 
@@ -574,7 +587,7 @@ roleRoutes.get(
     res.json(
       items
         .filter((i) => i.active)
-        .map((i) => ({ itemId: i.id, nameEn: i.nameEn, nameKn: i.nameKn, units: i.units.map((u) => ({ code: u.code, labelKn: u.labelKn, perBase: u.perBase })), rack: i.racks[g] ?? '', qty: here.get(i.id) ?? 0 })),
+        .map((i) => ({ itemId: i.id, nameEn: i.nameEn, nameKn: i.nameKn, units: i.units.map((u) => ({ code: u.code, labelKn: u.labelKn, perBase: u.perBase })), ...(i.defaultUnit ? { defaultUnit: i.defaultUnit } : {}), rack: i.racks[g] ?? '', qty: here.get(i.id) ?? 0 })),
     );
   }),
 );

@@ -8,6 +8,7 @@ import { useLoad, useSession } from '../lib/session';
 import { statusWord } from '../lib/words';
 import { Empty, Greeting, InkView, Loading, Money, Status, Tabs, Tile, useBi, useWeekSales, VehicleInput, WeekChart, when, Table, Select } from '../components/ui';
 import type { IconName } from '../components/Icon';
+import { QtyInput, type QtyItem } from '../components/QtyInput';
 
 /** A slow safety net under the live stream, for a phone whose stream quietly stalled. */
 function useTick(ms: number) {
@@ -159,6 +160,7 @@ interface GItem {
   nameEn: string;
   nameKn: string;
   units: { code: string; labelKn: string; perBase: number }[];
+  defaultUnit?: string;
   rack: string;
   qty: number;
 }
@@ -173,11 +175,11 @@ export function GodownHome() {
   const [tab, setTab] = useState<'requests' | 'incoming' | 'stock'>('requests');
   const [version, setVersion] = useState(0);
   const live = useLive('transfers', 'stock', 'items');
-  const places = useLoad(() => http.get<{ id: string; name: string; nameKn?: string }[]>('/godown/places'), []);
+  const places = useLoad(() => http.get<{ id: string; name: string; nameKn?: string; waiting?: number }[]>('/godown/places'), [version, live]);
   const [picked, setPicked] = useState('');
   const godowns = places.value ?? [];
-  // An old godown login opens on its own godown; everyone else on the first.
-  const g = godowns.find((x) => x.id === picked)?.id ?? godowns.find((x) => x.id === me?.linkedId)?.id ?? godowns[0]?.id ?? '';
+  // An old godown login opens on its own godown; everyone else on one with something to send, else the first.
+  const g = (godowns.find((x) => x.id === picked) ?? godowns.find((x) => x.id === me?.linkedId) ?? godowns.find((x) => x.waiting) ?? godowns[0])?.id ?? '';
   const { value, error } = useLoad(async () => {
     if (!g) return null;
     const q = '?g=' + encodeURIComponent(g);
@@ -201,7 +203,15 @@ export function GodownHome() {
   };
   const outgoing = value.transfers.filter((t) => t.from === g && t.status === 'requested');
   const incoming = value.transfers.filter((t) => t.to === g && t.status === 'sent');
-  const history = value.transfers.filter((t) => t.status === 'received' || (t.from === g && t.status === 'sent'));
+  // Sent from here and not yet marked received: whoever carried it can say it has arrived (2026-12-24).
+  const onWay = value.transfers.filter((t) => t.from === g && t.status === 'sent');
+  const history = value.transfers.filter((t) => t.status === 'received');
+  const unitsOf = (id: string) => byId.get(id) as unknown as QtyItem | undefined;
+  /** Where it goes: a godown by its name, else the shop. */
+  const goesTo = (t: Transfer) => {
+    const p = godowns.find((x) => x.id === t.to);
+    return p ? pickName(p.name, p.nameKn ?? '', lang) : bi('the shop', 'ಅಂಗಡಿ');
+  };
 
   const done = (msg: string) => {
     setNote(msg);
@@ -212,7 +222,7 @@ export function GodownHome() {
       <h1 className="title">{bi('Godown', 'ಗೋದಾಮು')}</h1>
       {godowns.length > 1 && (
         <div className="mb-10" data-tour="godown-pick">
-          <Select value={g} onChange={setPicked} aria-label={bi('Which godown', 'ಯಾವ ಗೋದಾಮು')} options={godowns.map((x) => ({ value: x.id, label: pickName(x.name, x.nameKn ?? '', lang) }))} />
+          <Select value={g} onChange={setPicked} aria-label={bi('Which godown', 'ಯಾವ ಗೋದಾಮು')} options={godowns.map((x) => ({ value: x.id, label: pickName(x.name, x.nameKn ?? '', lang) + (x.waiting ? ' · ' + x.waiting + ' ' + bi('to send', 'ಕಳುಹಿಸಬೇಕು') : '') }))} />
         </div>
       )}
       {note && <div className="msg ok">{note}</div>}
@@ -235,7 +245,11 @@ export function GodownHome() {
             </Empty>
           )}
           {outgoing.map((t) => (
-            <SendCard key={t.id} t={t} nm={nm} dq={dq} rack={(id) => byId.get(id)?.rack ?? ''} have={(id) => byId.get(id)?.qty ?? 0} onDone={done} />
+            <SendCard key={t.id} t={t} to={goesTo(t)} nm={nm} dq={dq} unitsOf={unitsOf} rack={(id) => byId.get(id)?.rack ?? ''} have={(id) => byId.get(id)?.qty ?? 0} onDone={done} />
+          ))}
+          {onWay.length > 0 && <h2 className="subtitle">{bi('On the way', 'ದಾರಿಯಲ್ಲಿ')}</h2>}
+          {onWay.map((t) => (
+            <ReceiveCard key={t.id} t={t} to={goesTo(t)} nm={nm} dq={dq} unitsOf={unitsOf} onDone={done} />
           ))}
           {history.length > 0 && <h2 className="subtitle">{bi('Earlier', 'ಹಿಂದಿನವು')}</h2>}
           {history.map((t) => (
@@ -249,7 +263,7 @@ export function GodownHome() {
         <>
           {incoming.length === 0 && <Empty>{bi('Nothing on the way to this godown. Goods bought or sent here show up in this tab.', 'ಈ ಗೋದಾಮಿಗೆ ಏನೂ ಬರುತ್ತಿಲ್ಲ. ಇಲ್ಲಿಗೆ ಕಳುಹಿಸಿದ ಸಾಮಾನು ಈ ಟ್ಯಾಬ್‌ನಲ್ಲಿ ಕಾಣುತ್ತದೆ.')}</Empty>}
           {incoming.map((t) => (
-            <ReceiveCard key={t.id} t={t} nm={nm} dq={dq} onDone={done} />
+            <ReceiveCard key={t.id} t={t} to={goesTo(t)} nm={nm} dq={dq} unitsOf={unitsOf} onDone={done} />
           ))}
         </>
       )}
@@ -276,33 +290,53 @@ export function GodownHome() {
   );
 }
 
-function SendCard({ t, nm, dq, rack, have, onDone }: { t: Transfer; nm: (id: string) => string; dq: (id: string, q: number) => string; rack: (id: string) => string; have: (id: string) => number; onDone: (msg: string) => void }) {
+interface CardProps {
+  t: Transfer;
+  /** The name of the place it goes to. */
+  to: string;
+  nm: (id: string) => string;
+  dq: (id: string, q: number) => string;
+  /** The item's units, so amounts are typed as the godown counts them, not in the smallest one. */
+  unitsOf: (id: string) => QtyItem | undefined;
+  onDone: (msg: string) => void;
+}
+
+function SendCard({ t, to, nm, dq, unitsOf, rack, have, onDone }: CardProps & { rack: (id: string) => string; have: (id: string) => number }) {
   const bi = useBi();
   const { lang } = useSession();
-  const [sent, setSent] = useState<Record<string, string>>(() => Object.fromEntries(t.lines.map((l) => [l.itemId, String(Math.min(l.qty, Math.max(0, have(l.itemId))))])));
+  const [sent, setSent] = useState<Record<string, number>>(() => Object.fromEntries(t.lines.map((l) => [l.itemId, Math.min(l.qty, Math.max(0, have(l.itemId)))])));
+  const [busy, setBusy] = useState(false);
   const [vehicle, setVehicle] = useState('');
   const [driver, setDriver] = useState('');
   const [error, setError] = useState('');
-  const send = async () => {
+  /** On the way (a vehicle left), or carried there already: then it is received in the same press. */
+  const send = async (there: boolean) => {
     setError('');
+    setBusy(true);
     try {
-      await http.post('/transfers/' + t.id + '/send', { vehicle, driver, sent: Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, Number(v) || 0])) });
+      if (there) await http.post('/transfers/' + t.id + '/receive', { received: sent, direct: true });
+      else await http.post('/transfers/' + t.id + '/send', { vehicle, driver, sent });
       onDone(
-        bi('Sent to the shop: ', 'ಅಂಗಡಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ: ') +
+        (there ? bi('Put down in ', 'ತಲುಪಿಸಲಾಗಿದೆ: ') : bi('Sent to ', 'ಕಳುಹಿಸಲಾಗಿದೆ: ')) +
+          to +
+          ': ' +
           t.lines
-            .filter((l) => (Number(sent[l.itemId]) || 0) > 0)
-            .map((l) => nm(l.itemId) + ' −' + dq(l.itemId, Number(sent[l.itemId]) || 0))
+            .filter((l) => (sent[l.itemId] ?? 0) > 0)
+            .map((l) => nm(l.itemId) + ' −' + dq(l.itemId, sent[l.itemId]!))
             .join(', '),
       );
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
+  const stop = busy || t.lines.every((l) => !((sent[l.itemId] ?? 0) > 0)) || t.lines.some((l) => (sent[l.itemId] ?? 0) > l.qty + 1e-6);
   return (
     <div className="card" data-tour="godown-send-card">
       <div className="bar between">
         <span className="name">
-          #{t.no} · {bi('for the shop', 'ಅಂಗಡಿಗೆ')}
+          #{t.no} · {bi('for', 'ಗೆ:')} {to}
         </span>
         <span className="muted">{when(t.at, lang)}</span>
       </div>
@@ -323,12 +357,15 @@ function SendCard({ t, nm, dq, rack, have, onDone }: { t: Transfer; nm: (id: str
               <td className="muted">{rack(l.itemId)}</td>
               <td className="num">{dq(l.itemId, l.qty)}</td>
               <td className="num" data-tour="godown-sending">
-                <input inputMode="decimal" value={sent[l.itemId] ?? ''} onChange={(e) => setSent({ ...sent, [l.itemId]: e.target.value })} className="in-price" />
+                <QtyInput item={unitsOf(l.itemId)} base={sent[l.itemId] ?? 0} max={l.qty} onChange={(b) => setSent({ ...sent, [l.itemId]: b })} />
               </td>
             </tr>
           ))}
         </tbody>
       </Table>
+      <button className="btn primary mt-10" onClick={() => send(true)} disabled={stop} data-tour="godown-there">
+        ✓ {bi('Carried there: done', 'ಅಲ್ಲಿಗೆ ತಂದಿದ್ದೇನೆ: ಮುಗಿಯಿತು')}
+      </button>
       <div className="grid2 mt-10" data-tour="godown-vehicle">
         <label className="field">
           <span>{bi('Vehicle', 'ವಾಹನ')}</span>
@@ -339,24 +376,24 @@ function SendCard({ t, nm, dq, rack, have, onDone }: { t: Transfer; nm: (id: str
           <input value={driver} onChange={(e) => setDriver(e.target.value)} />
         </label>
       </div>
-      <button className="btn primary" onClick={send} data-tour="godown-send">
-        🚚 {bi('Send to shop', 'ಅಂಗಡಿಗೆ ಕಳುಹಿಸಿ')}
+      <button className="btn" onClick={() => send(false)} disabled={stop} data-tour="godown-send">
+        🚚 {bi('Sent, on the way', 'ಕಳುಹಿಸಿದೆ, ದಾರಿಯಲ್ಲಿ')}
       </button>
     </div>
   );
 }
 
-/** A godown receiving: what was sent, and what actually arrived, counted here. */
-function ReceiveCard({ t, nm, dq, onDone }: { t: Transfer; nm: (id: string) => string; dq: (id: string, q: number) => string; onDone: (msg: string) => void }) {
+/** Goods arriving at a place: what was sent, and what actually came, counted there. */
+function ReceiveCard({ t, to, nm, dq, unitsOf, onDone }: CardProps) {
   const bi = useBi();
   const { lang } = useSession();
-  const [got, setGot] = useState<Record<string, string>>(() => Object.fromEntries(t.lines.map((l) => [l.itemId, String(l.sent ?? l.qty)])));
+  const [got, setGot] = useState<Record<string, number>>(() => Object.fromEntries(t.lines.map((l) => [l.itemId, l.sent ?? l.qty])));
   const [error, setError] = useState('');
   const receive = async () => {
     setError('');
     try {
-      await http.post('/transfers/' + t.id + '/receive', { received: Object.fromEntries(Object.entries(got).map(([k, v]) => [k, Number(v) || 0])) });
-      onDone(bi('Received here: ', 'ಇಲ್ಲಿಗೆ ಬಂದಿದೆ: ') + t.lines.map((l) => nm(l.itemId) + ' +' + dq(l.itemId, Number(got[l.itemId]) || 0)).join(', '));
+      await http.post('/transfers/' + t.id + '/receive', { received: got });
+      onDone(bi('Received in ', 'ಬಂದಿದೆ: ') + to + ': ' + t.lines.map((l) => nm(l.itemId) + ' +' + dq(l.itemId, got[l.itemId] ?? 0)).join(', '));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -364,7 +401,9 @@ function ReceiveCard({ t, nm, dq, onDone }: { t: Transfer; nm: (id: string) => s
   return (
     <div className="card">
       <div className="bar between">
-        <span className="name">#{t.no}</span>
+        <span className="name">
+          #{t.no} → {to}
+        </span>
         <span className="muted">
           {t.times.sent ? when(t.times.sent, lang) : ''} {t.vehicle ? '· 🚚 ' + t.vehicle : ''} {t.driver ? '· ' + t.driver : ''}
         </span>
@@ -381,20 +420,20 @@ function ReceiveCard({ t, nm, dq, onDone }: { t: Transfer; nm: (id: string) => s
         <tbody>
           {t.lines.map((l) => {
             const sent = l.sent ?? l.qty;
-            const short = Number(got[l.itemId]) < sent;
+            const short = (got[l.itemId] ?? 0) < sent;
             return (
               <tr key={l.itemId}>
                 <td className="name">{nm(l.itemId)}</td>
                 <td className="num">{dq(l.itemId, sent)}</td>
                 <td className={'num ' + (short ? 'qty-neg' : '')}>
-                  <input inputMode="decimal" value={got[l.itemId] ?? ''} onChange={(e) => setGot({ ...got, [l.itemId]: e.target.value })} className="in-price" />
+                  <QtyInput item={unitsOf(l.itemId)} base={got[l.itemId] ?? 0} max={sent} onChange={(b) => setGot({ ...got, [l.itemId]: b })} />
                 </td>
               </tr>
             );
           })}
         </tbody>
       </Table>
-      <button className="btn primary" onClick={receive} data-tour="godown-receive">
+      <button className="btn primary" onClick={receive} disabled={t.lines.some((l) => (got[l.itemId] ?? 0) > (l.sent ?? l.qty) + 1e-6)} data-tour="godown-receive">
         {bi('Mark received', 'ಬಂದಿದೆ ಎಂದು ಗುರುತಿಸಿ')}
       </button>
     </div>

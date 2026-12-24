@@ -45,7 +45,7 @@ const SECTIONS: Section[] = [
     tour: 'refill',
     roles: ['admin'],
     title: ['Bring from godown', 'ಗೋದಾಮಿನಿಂದ ತರಿಸಿ'],
-    body: ['What is low in the shop, grouped into one trip per godown. An item’s “Running out in Shop below” level decides it, else its level for all places. “Send request” puts it on the godown’s screen.', 'ಅಂಗಡಿಯಲ್ಲಿ ಕಡಿಮೆ ಇರುವುದು, ಪ್ರತಿ ಗೋದಾಮಿಗೆ ಒಂದು ಓಡಾಟ. ಸಾಮಾನಿನ “ಅಂಗಡಿಯಲ್ಲಿ ಇದಕ್ಕಿಂತ ಕಡಿಮೆ” ಮಟ್ಟ ಇದನ್ನು ನಿರ್ಧರಿಸುತ್ತದೆ, ಇಲ್ಲದಿದ್ದರೆ ಎಲ್ಲಾ ಕಡೆ ಸೇರಿದ ಮಟ್ಟ. “ಬೇಡಿಕೆ ಕಳುಹಿಸಿ” ಗೋದಾಮಿನ ಪರದೆಗೆ ಹೋಗುತ್ತದೆ.'],
+    body: ['What is low in the shop, grouped into one trip per godown. An item’s “Running out in Shop below” level decides it, else its level for all places; below zero in the shop always counts. “Move now” changes both counts at once; “Send request” puts it on the godown’s screen.', 'ಅಂಗಡಿಯಲ್ಲಿ ಕಡಿಮೆ ಇರುವುದು, ಪ್ರತಿ ಗೋದಾಮಿಗೆ ಒಂದು ಓಡಾಟ. ಸಾಮಾನಿನ “ಅಂಗಡಿಯಲ್ಲಿ ಇದಕ್ಕಿಂತ ಕಡಿಮೆ” ಮಟ್ಟ ಇದನ್ನು ನಿರ್ಧರಿಸುತ್ತದೆ, ಇಲ್ಲದಿದ್ದರೆ ಎಲ್ಲಾ ಕಡೆ ಸೇರಿದ ಮಟ್ಟ. “ಈಗಲೇ ಸಾಗಿಸಿ” ಎರಡೂ ಎಣಿಕೆ ಒಟ್ಟಿಗೆ ಬದಲಿಸುತ್ತದೆ; “ಬೇಡಿಕೆ ಕಳುಹಿಸಿ” ಗೋದಾಮಿನ ಪರದೆಗೆ ಹೋಗುತ್ತದೆ.'],
   },
   {
     tour: 'purchases',
@@ -57,7 +57,7 @@ const SECTIONS: Section[] = [
     tour: 'transfers',
     roles: ['admin'],
     title: ['Transfers', 'ಸಾಗಣೆ'],
-    body: ['Goods between the shop and godowns, with vehicle and driver. Asked, then sent by the godown, then received at the shop. Deliveries: a bill’s “🏠 Deliver” sends it home with a worker, 🏍 or 🚚, and the live map shows them on the way. “💬 Share tracking on WhatsApp” sends the customer a live link (no app needed) with a 4-digit door code; the worker marks it delivered only with that code, plus a photo and how they paid. No pin? “📍 Ask customer for location” sends them a one-tap link.', 'ಅಂಗಡಿ ಮತ್ತು ಗೋದಾಮುಗಳ ನಡುವೆ ಸಾಮಾನು, ವಾಹನ ಮತ್ತು ಚಾಲಕ ಜೊತೆ. ಕೇಳಿದ್ದು, ಗೋದಾಮು ಕಳುಹಿಸಿದ್ದು, ಅಂಗಡಿಗೆ ಬಂದದ್ದು. ಡೆಲಿವರಿ: ಬಿಲ್‌ನ “🏠 ಡೆಲಿವರಿ” ಕೆಲಸಗಾರರ ಮೂಲಕ ಮನೆಗೆ, 🏍 ಅಥವಾ 🚚; ನಕ್ಷೆ ದಾರಿಯಲ್ಲಿ ತೋರಿಸುತ್ತದೆ. “💬 ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಟ್ರ್ಯಾಕಿಂಗ್” ಗ್ರಾಹಕರಿಗೆ ನೇರ ಲಿಂಕ್ ಮತ್ತು 4 ಅಂಕಿಯ ಬಾಗಿಲ ಕೋಡ್ ಕಳುಹಿಸುತ್ತದೆ; ಆ ಕೋಡ್‌ನಿಂದ ಮಾತ್ರ ಕೆಲಸಗಾರರು ತಲುಪಿಸಿದೆ ಎನ್ನಬಹುದು, ಫೋಟೋ ಮತ್ತು ಪಾವತಿ ವಿಧಾನದೊಂದಿಗೆ. ಪಿನ್ ಇಲ್ಲವೇ? “📍 ಗ್ರಾಹಕರ ಸ್ಥಳ ಕೇಳಿ” ಒಂದೇ ಒತ್ತಿನ ಲಿಂಕ್ ಕಳುಹಿಸುತ್ತದೆ.'],
+    body: ['Goods between the shop and godowns. What is low in one place and held in another is listed by itself: “Move now” moves it in one step. Or ask for it: then it is sent by the godown, with vehicle and driver, and received. An item’s own page has “Bring from here” too. Deliveries: a bill’s “🏠 Deliver” sends it home with a worker, 🏍 or 🚚, and the live map shows them on the way. “💬 Share tracking on WhatsApp” sends the customer a live link (no app needed) with a 4-digit door code; the worker marks it delivered only with that code, plus a photo and how they paid. No pin? “📍 Ask customer for location” sends them a one-tap link.', 'ಅಂಗಡಿ ಮತ್ತು ಗೋದಾಮುಗಳ ನಡುವೆ ಸಾಮಾನು. ಒಂದು ಕಡೆ ಕಡಿಮೆ, ಇನ್ನೊಂದು ಕಡೆ ಇರುವುದು ತಾನಾಗಿ ಕಾಣುತ್ತದೆ: “ಈಗಲೇ ಸಾಗಿಸಿ” ಒಂದೇ ಹೆಜ್ಜೆ. ಅಥವಾ ಬೇಡಿಕೆ ಕಳುಹಿಸಿ: ಗೋದಾಮು ವಾಹನ, ಚಾಲಕ ಜೊತೆ ಕಳುಹಿಸುತ್ತದೆ, ನಂತರ ಬಂದಿದೆ ಎಂದು ಗುರುತಿಸಿ. ಸಾಮಾನಿನ ಪುಟದಲ್ಲೂ “ಇಲ್ಲಿಂದ ತನ್ನಿ” ಇದೆ. ಡೆಲಿವರಿ: ಬಿಲ್‌ನ “🏠 ಡೆಲಿವರಿ” ಕೆಲಸಗಾರರ ಮೂಲಕ ಮನೆಗೆ, 🏍 ಅಥವಾ 🚚; ನಕ್ಷೆ ದಾರಿಯಲ್ಲಿ ತೋರಿಸುತ್ತದೆ. “💬 ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಟ್ರ್ಯಾಕಿಂಗ್” ಗ್ರಾಹಕರಿಗೆ ನೇರ ಲಿಂಕ್ ಮತ್ತು 4 ಅಂಕಿಯ ಬಾಗಿಲ ಕೋಡ್ ಕಳುಹಿಸುತ್ತದೆ; ಆ ಕೋಡ್‌ನಿಂದ ಮಾತ್ರ ಕೆಲಸಗಾರರು ತಲುಪಿಸಿದೆ ಎನ್ನಬಹುದು, ಫೋಟೋ ಮತ್ತು ಪಾವತಿ ವಿಧಾನದೊಂದಿಗೆ. ಪಿನ್ ಇಲ್ಲವೇ? “📍 ಗ್ರಾಹಕರ ಸ್ಥಳ ಕೇಳಿ” ಒಂದೇ ಒತ್ತಿನ ಲಿಂಕ್ ಕಳುಹಿಸುತ್ತದೆ.'],
   },
   {
     tour: 'setup',

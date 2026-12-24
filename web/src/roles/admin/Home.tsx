@@ -16,6 +16,8 @@ export interface Summary {
   /** Items a sale or move took below their level in the last day, still low, newest first. */
   justLow: { itemId: string; at: string; words: string; level: string; nameEn: string; nameKn: string }[];
   negative: number;
+  /** Items short in one place that another place has. */
+  bring?: number;
   inTransit: number;
   requested: number;
   openPos: number;
@@ -45,7 +47,7 @@ export function AdminHome() {
     { n: s.toConfirm, label: bi('Bill lines to digitise', 'ಡಿಜಿಟೈಸ್ ಮಾಡಬೇಕಾದ ಸಾಲುಗಳು'), to: '/admin/confirm', tone: 'warn', icon: 'checkCircle' as const },
     { n: s.low, label: bi('Running low, all places together', 'ಮುಗಿಯುತ್ತಿದೆ, ಎಲ್ಲಾ ಕಡೆ ಸೇರಿ'), to: '/admin/inventory?low=1', tone: 'warn', icon: 'refill' as const },
     { n: s.negative, label: bi('Below zero: count these', 'ಸೊನ್ನೆಗಿಂತ ಕಡಿಮೆ: ಎಣಿಸಿ'), to: '/admin/inventory', tone: 'bad', icon: 'alert' as const },
-    { n: s.inTransit, label: bi('Transfers on the way', 'ದಾರಿಯಲ್ಲಿರುವ ಸಾಗಣೆ'), to: '/admin/transfers', tone: 'info', icon: 'truck' as const },
+    { n: s.bring ?? 0, label: bi('Low in one place, another has it: move', 'ಒಂದು ಕಡೆ ಕಡಿಮೆ, ಇನ್ನೊಂದು ಕಡೆ ಇದೆ: ಸಾಗಿಸಿ'), to: '/admin/transfers', tone: 'warn', icon: 'truck' as const },
   ];
   return (
     <>
