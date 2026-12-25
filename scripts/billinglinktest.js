@@ -223,7 +223,9 @@ async function main() {
         const r = await fetch(on.base + '/api/items/' + bingo.id, { method: 'PUT', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(priced) });
         check('(the cost was saved)', r.status === 200);
         const again = (await link('/barcode?code=8909081007804')).body.item;
-        check('a unit with a cost sends it; one without, none', again.units.find((u) => u.code === 'pkt').cost === 3.5 && !('cost' in again.units.find((u) => u.code === 'box')), JSON.stringify(again.units));
+        const box = again.units.find((u) => u.code === 'box');
+        const perPkt = priced.units.find((u) => u.code === 'box').perBase / priced.units.find((u) => u.code === 'pkt').perBase;
+        check('a unit with a cost sends it; one without, the same cost worked out for it', again.units.find((u) => u.code === 'pkt').cost === 3.5 && box.cost === 3.5 * perPkt, JSON.stringify(again.units));
       }
       eq('the carton code bills the box', (await link('/barcode?code=18909081007801')).body.item.matchedUnit, 'box');
       eq('the code finds it in billing search too', (await names('8909081007804')).includes(bingo.id), true);

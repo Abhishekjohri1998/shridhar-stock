@@ -27,12 +27,12 @@ export function slabFor(unit: ItemUnit, qty: number): Slab | undefined {
  *
  * A pack of 24 Parle-G is ₹110, not 24 × ₹5: the pack is its own unit with its own price, so this
  * never multiplies up from pieces. Slabs lower the rate from a quantity upwards (5 lines of Clinic
- * Plus or more at ₹28 a line).
+ * Plus or more at ₹28 a line), and one unit's slabs count for all of them (slabsFor).
  */
 export function priceFor(item: Pick<Item, 'units'>, unitCode: string, qty: number): Price {
   const unit = findUnit(item, unitCode);
   if (!unit) throw new Error('No unit "' + unitCode + '" on this item');
-  const slab = slabFor(unit, qty);
+  const slab = slabFor({ ...unit, slabs: slabsFor(item, unit) }, qty);
   const rate = slab ? slab.rate : unit.price;
   return {
     unit: unit.code,
@@ -55,15 +55,80 @@ export function rateRange(unit: ItemUnit, rate: number): 'low' | 'high' | null {
   return null;
 }
 
+/** A range that lowers the rate by less than this is only rounding (rates are kept to 4 places). */
+const RATE_NOISE = 0.0015;
+
+/**
+ * A range's rate for one base unit. The pack-size helper writes a pack's rate rounded (a Box of 144
+ * at 640 is 4.4444 a piece); where a unit of the item is that pack, its exact rate is used, so 6
+ * packets of 24 come to 640 and not 639.99.
+ */
+function perBaseRate(item: Pick<Item, 'units'>, unit: ItemUnit, slab: Slab): number {
+  const rate = slab.rate / unit.perBase;
+  const same = item.units.filter((u) => u.price > 0 && u.perBase > 0 && round4(u.price / u.perBase) === round4(rate));
+  const from = slab.minQty * unit.perBase;
+  const pack = same.find((u) => u.perBase === from) ?? same[0];
+  return pack ? pack.price / pack.perBase : rate;
+}
+
+/**
+ * The ranges a unit is sold by: its own, and every other unit's worked out in this one (the shop's
+ * asking, 2026-12-25). "From 2.5 Kg at 42" on the Kg is "from 5 at 21" on the 500 g packet: the same
+ * goods in the same amount cost the same, whichever unit is billed.
+ *
+ * - One of the unit always costs its own price: a range that starts at one of it or below is left out.
+ * - Another unit's range only ever lowers the rate. The unit's own price and its own ranges stand
+ *   where they are cheaper, or start at the same quantity.
+ * - A rate under half the unit's own is taken for a slip of the pen (0.004 for 0.6) and left out.
+ */
+export function slabsFor(item: Pick<Item, 'units'>, unit: ItemUnit): Slab[] {
+  const own = unit.slabs ?? [];
+  if (!(unit.perBase > 0)) return own;
+  const found: Slab[] = [];
+  for (const other of item.units) {
+    if (other === unit || other.code === unit.code || !(other.perBase > 0)) continue;
+    for (const s of other.slabs ?? []) {
+      if (!(s.minQty > 0) || !(s.rate > 0)) continue;
+      const from = (s.minQty * other.perBase) / unit.perBase;
+      if (!(from > 1)) continue;
+      found.push({ minQty: Math.ceil(from * 10000 - 1e-6) / 10000, rate: round4(perBaseRate(item, other, s) * unit.perBase) });
+    }
+  }
+  if (!found.length) return own;
+  found.sort((a, b) => a.minQty - b.minQty || a.rate - b.rate);
+  const all = [...own];
+  for (const s of found) {
+    if (all.some((x) => x.minQty === s.minQty)) continue;
+    const mine = slabFor(unit, s.minQty)?.rate ?? unit.price;
+    if (!(s.rate < mine * (1 - RATE_NOISE)) || s.rate < mine / 2) continue;
+    // Nothing new at this quantity: the range before it already gives this rate.
+    if (slabFor({ ...unit, slabs: all }, s.minQty)?.rate === s.rate) continue;
+    all.push(s);
+  }
+  return all.sort((a, b) => a.minQty - b.minQty);
+}
+
+/**
+ * What one of a unit cost the shop: its own cost, else worked out from the nearest unit that has
+ * one, the next bigger first (a Box at 23040 is a Pkt at 256). Undefined when no unit has a cost.
+ */
+export function costOfUnit(item: Pick<Item, 'units'>, unit: ItemUnit): number | undefined {
+  if (unit.cost != null && unit.cost > 0) return unit.cost;
+  if (!(unit.perBase > 0)) return undefined;
+  const known = item.units.filter((u) => u.cost != null && u.cost > 0 && u.perBase > 0).sort((a, b) => a.perBase - b.perBase);
+  const from = known.find((u) => u.perBase >= unit.perBase) ?? known[known.length - 1];
+  return from ? round4((from.cost! / from.perBase) * unit.perBase) : undefined;
+}
+
 /** What one of a unit costs: its own price, or the slab that already starts at 1 or below. */
 export function unitRate1(unit: ItemUnit): number {
   return round4(slabFor(unit, 1)?.rate ?? unit.price);
 }
 
-/** The price of one of the item's selling unit, and that unit's slabs, for lists that show a price. */
+/** The price of one of the item's selling unit, and its slabs (the other units' too), for lists that show a price. */
 export function sellPriceOf(item: Pick<Item, 'units'> & { defaultUnit?: string; sellUnit?: string }): { unit: ItemUnit; rate: number; slabs: Slab[] } {
   const unit = sellUnitOf(item);
-  return { unit, rate: unitRate1(unit), slabs: unit.slabs ?? [] };
+  return { unit, rate: unitRate1(unit), slabs: slabsFor(item, unit) };
 }
 
 /** One row of the "price by pack size" helper: a pack's size in the base unit, its price, and the quantity its rate starts from. */

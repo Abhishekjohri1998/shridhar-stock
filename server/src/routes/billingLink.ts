@@ -17,6 +17,8 @@ import {
   rateRange,
   retiredRoleMessage,
   unitRate1,
+  slabsFor,
+  costOfUnit,
   matchTier,
   unitsForBilling,
   categoryMatches,
@@ -118,7 +120,11 @@ function linkItem(i: Item, matchedUnit?: string, rank?: SalesRank | null) {
     // The item's group (2026-12-13), so billing can say why a group search listed it.
     ...(i.category ? { category: i.category } : {}),
     sellUnit: sell.code,
-    units: units.map((u) => ({
+    units: units.map((u) => {
+      // Its own ranges and the other units' (2026-12-25), so billing prices "4 of 250 g" as 1 Kg.
+      const slabs = slabsFor(i, u);
+      const cost = costOfUnit(i, u);
+      return {
       code: u.code,
       label: u.label,
       labelKn: u.labelKn,
@@ -126,11 +132,12 @@ function linkItem(i: Item, matchedUnit?: string, rank?: SalesRank | null) {
       // The base rate before slabs goes as basePrice. The cost goes too (build 101, the owner's
       // asking): billing shows it small under the line, on the shop's own tablet.
       price: unitRate1(u),
-      ...(u.slabs?.length ? { basePrice: u.price, slabs: u.slabs.map((x) => ({ minQty: x.minQty, rate: x.rate })) } : {}),
+      ...(slabs.length ? { basePrice: u.price, slabs: slabs.map((x) => ({ minQty: x.minQty, rate: x.rate })) } : {}),
       ...(u.min != null ? { min: u.min } : {}),
       ...(u.max != null ? { max: u.max } : {}),
-      ...(u.cost != null && u.cost > 0 ? { cost: u.cost } : {}),
-    })),
+      ...(cost != null ? { cost } : {}),
+      };
+    }),
     ...(matchedUnit ? { matchedUnit } : {}),
   };
 }

@@ -11,18 +11,32 @@ export type LabelInfo = {
   max?: number | null;
 };
 
-/** The sticker's height in mm, kept on this device: 25 is the shop's 2 x 1 inch label. */
-const LABEL_MM_KEY = 'stock.labelMm';
-function savedLabelMm(): string {
-  try {
-    return localStorage.getItem(LABEL_MM_KEY) || '25';
-  } catch {
-    return '25';
-  }
+/**
+ * The roll of stickers, in mm, kept on this device: the sticker's height (25 is the shop's 2 x 1
+ * inch label), the blank strip between two stickers, and the space left at the top of each
+ * (2026-12-25: names printed on the sticker's edge, and each label a little higher than the last).
+ */
+const ROLL = {
+  height: { key: 'stock.labelMm', usual: '25', min: 12, max: 100 },
+  gap: { key: 'stock.labelGapMm', usual: '3', min: 0, max: 15 },
+  top: { key: 'stock.labelTopMm', usual: '2', min: 0, max: 10 },
+} as const;
+type RollPart = keyof typeof ROLL;
+const ROLL_PARTS = Object.keys(ROLL) as RollPart[];
+
+function savedRoll(): Record<RollPart, string> {
+  const read = (p: RollPart) => {
+    try {
+      return localStorage.getItem(ROLL[p].key) || ROLL[p].usual;
+    } catch {
+      return ROLL[p].usual;
+    }
+  };
+  return { height: read('height'), gap: read('gap'), top: read('top') };
 }
-const labelMmOf = (raw: string) => {
+const rollMm = (p: RollPart, raw: string) => {
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 12 && n <= 100 ? n : 25;
+  return raw.trim() !== '' && Number.isFinite(n) && n >= ROLL[p].min && n <= ROLL[p].max ? n : Number(ROLL[p].usual);
 };
 
 /** The bars as SVG: one rect per run of black modules, a quiet zone either side, digits under. */
@@ -70,14 +84,19 @@ export function BarcodeLabelDialog({ info, onClose }: { info: LabelInfo; onClose
   // The name in English only (2026-12-14); an item with no English name shows its Kannada one here,
   // and its code on the printed sticker.
   const name = info.nameEn || info.nameKn;
-  const [mm, setMmState] = useState(savedLabelMm);
-  const setMm = (v: string) => {
-    setMmState(v);
+  const [roll, setRoll] = useState(savedRoll);
+  const setMm = (p: RollPart, v: string) => {
+    setRoll((r) => ({ ...r, [p]: v }));
     try {
-      localStorage.setItem(LABEL_MM_KEY, v);
+      localStorage.setItem(ROLL[p].key, v);
     } catch {
       /* this visit only */
     }
+  };
+  const rollWords: Record<RollPart, string> = {
+    height: bi('Label height in mm (25 = 1 inch)', 'ಲೇಬಲ್ ಎತ್ತರ ಮಿಮೀ (25 = 1 ಇಂಚು)'),
+    gap: bi('Gap between two labels in mm', 'ಎರಡು ಲೇಬಲ್ ನಡುವಿನ ಅಂತರ ಮಿಮೀ'),
+    top: bi('Space at the top of each label in mm', 'ಪ್ರತಿ ಲೇಬಲ್ ಮೇಲಿನ ಜಾಗ ಮಿಮೀ'),
   };
 
   // The sheet is drawn, printed, then put away.
@@ -105,7 +124,10 @@ export function BarcodeLabelDialog({ info, onClose }: { info: LabelInfo; onClose
       type: 'print-labels',
       copies: n,
       // The sticker's height: the app draws the whole label that tall (billing build 107).
-      heightMm: labelMmOf(mm),
+      heightMm: rollMm('height', roll.height),
+      // Billing build 121 leaves these two as well; an older build uses its own 1 mm gap.
+      gapMm: rollMm('gap', roll.gap),
+      topMm: rollMm('top', roll.top),
       labels: [{ code: info.code, modules: ean13Modules(info.code), title: info.nameEn || info.code, price: price.replace('₹', 'Rs ') }],
     });
     window.setTimeout(() => {
@@ -134,11 +156,16 @@ export function BarcodeLabelDialog({ info, onClose }: { info: LabelInfo; onClose
           <span>{bi('How many labels', 'ಎಷ್ಟು ಲೇಬಲ್')}</span>
           <input inputMode="numeric" value={copies} onChange={(e) => setCopies(e.target.value.replace(/\D/g, '').slice(0, 3))} />
         </label>
-        {inApp() && (
-          <label className="field">
-            <span>{bi('Label height in mm (25 = 1 inch)', 'ಲೇಬಲ್ ಎತ್ತರ ಮಿಮೀ (25 = 1 ಇಂಚು)')}</span>
-            <input inputMode="decimal" value={mm} onChange={(e) => setMm(e.target.value.replace(/[^\d.]/g, '').slice(0, 5))} data-testid="label-mm" />
+        {inApp() && ROLL_PARTS.map((p) => (
+          <label className="field" key={p}>
+            <span>{rollWords[p]}</span>
+            <input inputMode="decimal" value={roll[p]} onChange={(e) => setMm(p, e.target.value.replace(/[^\d.]/g, '').slice(0, 5))} data-testid={p === 'height' ? 'label-mm' : 'label-' + p} />
           </label>
+        ))}
+        {inApp() && (
+          <p className="muted">
+            {bi('Each label printing a little higher than the one before: make the gap bigger (0.5 at a time). Lower each time: make it smaller.', 'ಪ್ರತಿ ಲೇಬಲ್ ಹಿಂದಿನದಕ್ಕಿಂತ ಸ್ವಲ್ಪ ಮೇಲೆ ಬಂದರೆ: ಅಂತರ ಹೆಚ್ಚಿಸಿ (0.5 ರಂತೆ). ಕೆಳಗೆ ಬಂದರೆ: ಕಡಿಮೆ ಮಾಡಿ.')}
+          </p>
         )}
         {status && <p className={status.ok ? 'ok' : 'error'}>{status.text}</p>}
         <div className="bar">

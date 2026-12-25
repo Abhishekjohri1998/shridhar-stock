@@ -136,6 +136,16 @@ waits for the client's explicit yes. That covers:
     Transfers (`LowTrips`, shared with Bring from godown), Home (`bring`).
   - Transfers sends and receives for any place, not only the shop; the worker's Godown tab has "Carried
     there: done" and lists what is on the way. Amounts are typed in the item's units (`QtyInput.tsx`).
+- **2026-12-25, one range for the whole item, costs, other names:**
+  - **Ranges:** `slabsFor` (`core/src/pricing.ts`) is a unit's own ranges plus those of the item's other
+    units, turned into this one: Kg 5+ @43 is 500g 10+ @21.50. The cheaper counts (at the same quantity,
+    the unit's own); one always costs its own price; a rate under half the unit's is taken for a typing
+    slip. `priceFor` and billing's link both use it; the editor says what comes from the others
+    (`rangesFromOthers`).
+  - **Costs:** `costOfUnit` works out the cost of a unit that has none from one that has (billing shows it).
+  - **Other names** are told apart as they are written, not as they sound: ಜೀರಗಿ was dropped as a
+    repeat of "Jiragi". A real repeat says "Already in the list".
+  - **Labels:** height, gap and top boxes (`gapMm`, `topMm` to the app; billing build 121 uses them).
 - **Next:** W9 (billing-side link, only on the owner's go) and W10 deploy; 
 - **Real handwriting for the demo:** export a billing backup to Downloads, then extract strokes
   only into the gitignored `scripts/demo-ink.json`.

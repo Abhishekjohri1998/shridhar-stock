@@ -96,7 +96,8 @@ const rice = { units: [{ code: 'kg', label: 'Kg', labelKn: '', perBase: 1, price
   const sp = C.sellPriceOf(pkt);
   check('list price is one Pkt, not a piece', sp.unit.code === 'pkt' && sp.rate === 170 && sp.slabs.length === 2, JSON.stringify(sp));
   check('qty 1 of a slab unit is its own price', C.priceFor(pkt, 'pkt', 1).rate === 170 && !C.priceFor(pkt, 'pkt', 1).slab);
-  check('slabs go by Pkts, not pieces', C.priceFor(pkt, 'pkt', 5).rate === 160 && C.priceFor(pkt, 'pkt', 9).rate === 160 && C.priceFor(pkt, 'pkt', 12).rate === 150 && C.priceFor(pkt, 'pc', 50).rate === 18);
+  check('slabs go by Pkts, not pieces', C.priceFor(pkt, 'pkt', 5).rate === 160 && C.priceFor(pkt, 'pkt', 9).rate === 160 && C.priceFor(pkt, 'pkt', 12).rate === 150);
+  check('and for loose pieces too: 50 are 5 Pkts, at the Pkt range (2026-12-25)', C.priceFor(pkt, 'pc', 50).rate === 16 && C.priceFor(pkt, 'pc', 49).rate === 18 && C.priceFor(pkt, 'pc', 120).rate === 15);
   check('a slab from 1 sets the qty-1 price', C.unitRate1({ code: 'x', label: '', labelKn: '', perBase: 1, price: 10, slabs: [{ minQty: 1, rate: 9 }] }) === 9);
   check('no sellUnit falls back to the default unit', C.sellPriceOf(clinic).rate === C.sellUnitOf(clinic).price);
   check('9 kg is still the plain price', C.priceFor(rice, 'kg', 9).rate === 55);
@@ -107,6 +108,53 @@ const rice = { units: [{ code: 'kg', label: 'Kg', labelKn: '', perBase: 1, price
     threw = true;
   }
   check('a unit the item does not have is refused', threw);
+}
+{
+  // 2026-12-25: a range on one unit counts for every unit of the item.
+  const u = (code, perBase, price, slabs, more) => ({ code, label: code, labelKn: '', perBase, price, ...(slabs ? { slabs } : {}), ...more });
+  const s = (item, code) => C.slabsFor(item, item.units.find((x) => x.code === code)).map((x) => x.minQty + '+ ' + x.rate);
+  const same = (name, got, want) => check(name, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got) + ' wanted ' + JSON.stringify(want));
+  const sugar = { units: [u('gm', 1, 0.046), u('500g', 500, 23), u('kg', 1000, 45, [{ minQty: 5, rate: 43 }, { minQty: 25, rate: 41.5 }]), u('bag', 50000, 2050)] };
+  same('a Kg range on the 500 g packet: twice the count, half the rate', s(sugar, '500g'), ['10+ 21.5', '50+ 20.75']);
+  same('on loose grams', s(sugar, 'gm'), ['5000+ 0.043', '25000+ 0.0415']);
+  same('its own unit keeps its own', s(sugar, 'kg'), ['5+ 43', '25+ 41.5']);
+  same('one Bag stays at its own price: the range starts below it', s(sugar, 'bag'), []);
+  check('billed either way, the same goods cost the same', C.priceFor(sugar, 'kg', 5).amount === 215 && C.priceFor(sugar, '500g', 10).amount === 215 && C.priceFor(sugar, 'gm', 5000).amount === 215);
+  check('just under the range, the plain price', C.priceFor(sugar, '500g', 9).rate === 23);
+  // Set on the smallest unit, as most of the shop's are.
+  const baba = { units: [u('pc', 1, 5, [{ minQty: 24, rate: 4.5833 }, { minQty: 144, rate: 4.4444 }]), u('pkt', 24, 110), u('box', 144, 640)] };
+  same('a piece range reaches the Pkt', s(baba, 'pkt'), ['6+ 106.6667']);
+  check('6 Pkts come to one Box exactly, no paise lost', C.priceFor(baba, 'pkt', 6).amount === 640, String(C.priceFor(baba, 'pkt', 6).amount));
+  check('one Pkt and one Box keep their own prices', C.priceFor(baba, 'pkt', 1).amount === 110 && C.priceFor(baba, 'box', 1).amount === 640 && s(baba, 'box').length === 0);
+  // It only ever lowers.
+  const dear = { units: [u('pc', 1, 10, [{ minQty: 10, rate: 9 }]), u('pkt', 10, 80)] };
+  same('a range dearer than the unit\'s own price is not used', s(dear, 'pkt'), []);
+  const both = { units: [u('kg', 1, 50, [{ minQty: 10, rate: 45 }]), u('bag', 25, 1200, [{ minQty: 4, rate: 1000 }])] };
+  same('both have ranges: each gains the other\'s where it is cheaper', [s(both, 'kg'), s(both, 'bag')], [['10+ 45', '100+ 40'], ['4+ 1000']]);
+  const slip = { units: [u('gm', 1, 0.6, [{ minQty: 400, rate: 0.004 }]), u('kg', 1000, 600)] };
+  same('a rate that is plainly a slip (0.004 for 0.6) stays where it was typed', s(slip, 'kg'), []);
+  check('no ranges anywhere: none', s({ units: [u('pc', 1, 5), u('box', 12, 55)] }, 'box').length === 0);
+  // The editor shows them as they are typed.
+  const form = { units: [{ code: 'kg', label: 'Kg', labelKn: '', perBase: '1', price: '45', slabs: [{ minQty: '5', rate: '43' }, { minQty: '', rate: '' }] }, { code: '500g', label: '500g', labelKn: '', perBase: '0.5', price: '23', slabs: [] }] };
+  same('the editor: what the 500 g gets from the Kg', C.rangesFromOthers(form, 1).map((x) => x.minQty + '+ ' + x.rate), ['10+ 21.5']);
+  same('and the Kg from the 500 g: nothing', C.rangesFromOthers(form, 0), []);
+  // Costs.
+  const cost = (item, code) => C.costOfUnit(item, item.units.find((x) => x.code === code));
+  const cig = { units: [u('pc', 1, 10), u('pkt', 10, 95, null, { cost: 85 }), u('ctn', 200, 1850)] };
+  same('a cost on one unit is worked out for the rest', [cost(cig, 'pc'), cost(cig, 'pkt'), cost(cig, 'ctn')], [8.5, 85, 1700]);
+  const two = { units: [u('pc', 1, 10, null, { cost: 9 }), u('pkt', 10, 95), u('ctn', 200, 1850, null, { cost: 1600 })] };
+  same('the next bigger unit first; its own always', [cost(two, 'pc'), cost(two, 'pkt')], [9, 80]);
+  check('no cost anywhere: none', cost({ units: [u('pc', 1, 10)] }, 'pc') === undefined);
+}
+{
+  // 2026-12-25: a second name that sounds like the first was dropped without a word.
+  const one = C.addAliasChip([], 'Jiragi');
+  const two = C.addAliasChip(one, 'ಜೀರಗಿ');
+  check('ಜೀರಗಿ beside Jiragi: both kept', two.length === 2, JSON.stringify(two));
+  check('the same name again: once', C.addAliasChip(two, ' jiragi ').length === 2 && C.hasAliasChip(two, 'JIRAGI') && !C.hasAliasChip(two, 'Jeera'));
+  check('the same name for one unit is its own', C.addAliasChip(two, 'Jiragi', 'kg').length === 3);
+  const kept = C.checkItem({ nameEn: 'Jeera', nameKn: 'ಜೀರಿಗೆ', units: [{ code: 'kg', label: 'Kg', labelKn: '', perBase: 1, price: 300 }], aliases: [{ text: 'Jiragi' }, { text: 'ಜೀರಗಿ' }, { text: 'jiragi' }], racks: {}, reorderAt: {} });
+  check('and saved as typed', kept.ok && kept.value.aliases.map((a) => a.text).join() === 'Jiragi,ಜೀರಗಿ', JSON.stringify(kept));
 }
 {
   const pc = parle.units[0];

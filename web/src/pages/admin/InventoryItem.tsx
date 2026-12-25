@@ -9,6 +9,8 @@ import {
   isBarcode,
   MAX_BARCODES_PER_UNIT,
   addAliasChip,
+  hasAliasChip,
+  rangesFromOthers,
   aliasChips,
   aliasesFromChips,
   withPendingAlias,
@@ -324,6 +326,8 @@ function ItemDetails({
     const u = j == null ? null : form.units[j];
     return u ? (lang === 'kn' && u.labelKn) || u.label || u.code : '';
   };
+  // What each unit also gets from the other units' ranges, shown under its own (2026-12-25).
+  const others = form.units.map((_, i) => rangesFromOthers(form, i));
   const actions = !readOnly && (
     <div className="bar form-actions" data-tour="item-actions">
       <button className="btn primary" disabled={busy}>
@@ -540,7 +544,7 @@ function ItemDetails({
                 <b>{bi('Price by quantity', 'ಪ್ರಮಾಣದ ಪ್ರಕಾರ ಬೆಲೆ')}</b>
                 {' · '}
                 {u.slabs.length
-                  ? bi('from this many ' + (u.code || '') + ' upwards, this rate for each', 'ಇಷ್ಟು ' + (u.code || '') + ' ಅಥವಾ ಹೆಚ್ಚು ಆದರೆ, ಒಂದಕ್ಕೆ ಈ ಬೆಲೆ')
+                  ? bi('from this many ' + (u.code || '') + ' upwards, this rate for each', 'ಇಷ್ಟು ' + (u.code || '') + ' ಅಥವಾ ಹೆಚ್ಚು ಆದರೆ, ಒಂದಕ್ಕೆ ಈ ಬೆಲೆ') + (form.units.length > 1 ? bi('; the other units follow it', '; ಬೇರೆ ಘಟಕಗಳಿಗೂ ಇದೇ ಅನ್ವಯ') : '')
                   : bi('none: every quantity is at the price above', 'ಇಲ್ಲ: ಎಲ್ಲ ಪ್ರಮಾಣಕ್ಕೂ ಮೇಲಿನ ಬೆಲೆ')}
               </div>
               {u.slabs.map((sl, k) => (
@@ -560,6 +564,12 @@ function ItemDetails({
                   </button>
                 </div>
               ))}
+              {others[i]!.length > 0 && (
+                <p className="muted mb-4" data-testid={'ranges-from-others-' + i}>
+                  {bi('From the other units’ ranges: ', 'ಬೇರೆ ಘಟಕಗಳ ಪ್ರಮಾಣ ಬೆಲೆಯಿಂದ: ')}
+                  {others[i]!.map((s) => Math.round(s.minQty * 100) / 100 + '+ ' + (u.code || '') + ' ' + formatRate(s.rate)).join(' · ')}
+                </p>
+              )}
               {!readOnly && (
                 <button type="button" className="btn ghost small" onClick={() => setUnit(i, { slabs: [...u.slabs, { minQty: '', rate: '' }] })}>
                   + {bi('Price from a quantity', 'ಪ್ರಮಾಣದಿಂದ ಬೆಲೆ')}
@@ -1406,8 +1416,12 @@ function AliasEditor({
   const setUnit = (u: string) => onPending({ text, unit: u });
   const chips = aliasChips(aliases);
   const full = chips.length >= MAX_ALIASES;
+  const [there, setThere] = useState('');
   const add = () => {
-    const next = addAliasChip(chips, text, unitCodes.includes(unit) ? unit : '');
+    const forUnit = unitCodes.includes(unit) ? unit : '';
+    // A name that is already in the list says so, instead of the box just going empty.
+    setThere(hasAliasChip(chips, text, forUnit) ? text.trim() : '');
+    const next = addAliasChip(chips, text, forUnit);
     if (next !== chips) onChange(aliasesFromChips(next));
     if (!full) setText('');
   };
@@ -1441,7 +1455,7 @@ function AliasEditor({
             disabled={full}
             enterKeyHint="done"
             aria-label={label}
-            onChange={(e) => setText(e.target.value.replace(/,/g, ' '))}
+            onChange={(e) => { setThere(''); setText(e.target.value.replace(/,/g, ' ')); }}
             onKeyDown={(e) => {
               // keyCode 13: some Android WebView keyboards send key "Unidentified" for Enter.
               if (e.key === 'Enter' || e.keyCode === 13) {
@@ -1462,6 +1476,10 @@ function AliasEditor({
             + {bi('Add', 'ಸೇರಿಸಿ')}
           </button>
         </div>
+      )}
+      {there && <p className="muted" data-testid="alias-there">{bi('Already in the list: ', 'ಈಗಾಗಲೇ ಪಟ್ಟಿಯಲ್ಲಿದೆ: ') + there}</p>}
+      {!readOnly && text.trim() !== '' && !full && (
+        <p className="muted">{bi('+ Add keeps it; Save adds it too.', '+ ಸೇರಿಸಿ ಒತ್ತಿ; ಉಳಿಸಿದರೂ ಸೇರುತ್ತದೆ.')}</p>
       )}
       {full && <p className="muted">{bi(`At most ${MAX_ALIASES} names.`, `ಗರಿಷ್ಠ ${MAX_ALIASES} ಹೆಸರುಗಳು.`)}</p>}
     </div>

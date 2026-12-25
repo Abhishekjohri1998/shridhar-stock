@@ -1,9 +1,9 @@
-import { searchKey } from './kannada';
+import { plainSearchText } from './items';
 import { lowAtOf, lowAtPlaceOf } from './stockTotals';
 import { defaultUnitOf, orderUnits, sellUnitOf } from './units';
 import { round2, round4 } from './money';
-import { slabsFromPacks } from './pricing';
-import type { Item, ItemInput } from './types';
+import { slabsFor, slabsFromPacks } from './pricing';
+import type { Item, ItemInput, Slab } from './types';
 
 /**
  * An item as the editor holds it: every number as the text being typed, so "2." or an empty box
@@ -244,14 +244,21 @@ export function aliasesFromChips(chips: AliasChip[]): string {
 
 /**
  * Adds one name to the chips. Commas are dropped from the name (they split name and unit).
- * Returns the same list when the name is empty, already there (by search key and unit), or the list is full.
+ * Returns the same list when the name is empty, already there, or the list is full. "Already there"
+ * is the same name as written, capitals and spaces aside: a name that only SOUNDS the same is another
+ * name (2026-12-25: ಜೀರಗಿ beside "Jiragi" was dropped without a word).
  */
 export function addAliasChip(chips: AliasChip[], text: string, unit = ''): AliasChip[] {
   const t = text.replace(/[,\n]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t || chips.length >= MAX_ALIASES) return chips;
-  const k = searchKey(t);
-  if (chips.some((c) => searchKey(c.text) === k && c.unit === unit)) return chips;
+  if (hasAliasChip(chips, t, unit)) return chips;
   return [...chips, { text: t, unit }];
+}
+
+/** Whether these other names already have this one, for this unit. */
+export function hasAliasChip(chips: AliasChip[], text: string, unit = ''): boolean {
+  const k = plainSearchText(text.replace(/[,\n]/g, ' '));
+  return k !== '' && chips.some((c) => plainSearchText(c.text) === k && c.unit === unit);
 }
 
 /**
@@ -265,6 +272,24 @@ export function withPendingAlias(f: ItemForm, pending: { text: string; unit?: st
   const chips = aliasChips(f.aliases);
   const next = addAliasChip(chips, pending.text, unit);
   return next === chips ? f : { ...f, aliases: aliasesFromChips(next) };
+}
+
+/**
+ * The ranges unit `i` of the form also gets from the other units' ranges (slabsFor), to show under
+ * its own. Boxes left empty or half typed count for nothing.
+ */
+export function rangesFromOthers(f: ItemForm, i: number): Slab[] {
+  const units = f.units.map((u) => ({
+    code: u.code.trim(),
+    label: u.label,
+    labelKn: u.labelKn,
+    perBase: Number(u.perBase) || 0,
+    price: Number(u.price) || 0,
+    slabs: u.slabs.map((s) => ({ minQty: Number(s.minQty) || 0, rate: Number(s.rate) || 0 })).filter((s) => s.minQty > 0 && s.rate > 0),
+  }));
+  const unit = units[i];
+  if (!unit || !unit.code) return [];
+  return slabsFor({ units }, unit).filter((s) => !unit.slabs.includes(s));
 }
 
 /** The unit the form sells in: the one chosen, else the counting one, else the base. */

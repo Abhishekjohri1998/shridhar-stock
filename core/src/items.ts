@@ -102,7 +102,8 @@ export function checkItem(input: ItemInput): Checked<ItemInput> {
     if (!text) continue;
     const unit = a.unit ? String(a.unit).trim() : '';
     if (unit && !seen.has(unitKey(unit))) return { ok: false, error: 'The other name "' + text + '" points at a unit the item does not have' };
-    const k = searchKey(text) + '|' + unitKey(unit);
+    // Told apart as written, not by sound: ಜೀರಗಿ beside "Jiragi" is a second name, not a repeat.
+    const k = plainSearchText(text) + '|' + unitKey(unit);
     if (aliasKeys.has(k)) continue;
     aliasKeys.add(k);
     aliases.push(unit ? { text, unit } : { text });
